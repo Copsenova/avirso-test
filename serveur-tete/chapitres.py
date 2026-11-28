@@ -7,7 +7,7 @@ ORDRE = ["harmonie", "cheveux", "peau", "grain", "barbe", "regard", "lunettes", 
 TABLE = {"cheveux": ("Cheveux", "cheveux", ["hair"]), "peau": ("Peau", "peau", ["cheeks"]), "barbe": ("Barbe", "barbe", ["chin", "jaw"]),
          "regard": ("Regard et sourcils", "yeux", ["eyes", "brows"]), "lunettes": ("Lunettes", "lunettes", ["eyes", "nose"]),
          "couleurs": ("Couleurs", "vetements", ["neck"]),
-         "harmonie": ("Harmonie du visage", "visage", ["forehead", "nose", "chin"]), "grain": ("Grain de peau", "peau", ["nose", "cheeks", "forehead"]),
+         "harmonie": ("Harmonie", "visage", ["forehead", "nose", "chin"]), "grain": ("Grain de peau", "peau", ["nose", "cheeks", "forehead"]),
          "soins": ("Soins du visage", "outils", ["cheeks", "jaw", "forehead"])}
 SANS_PRODUIT = {"harmonie"}      # l'harmonie se joue avec la coupe, la barbe et la monture : pas de produit à acheter
 PICTOS = ["cheveux", "peau", "barbe", "yeux", "sourcils", "levres", "nez", "visage", "coupe", "couleur", "routine_jour", "routine_semaine",
