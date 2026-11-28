@@ -265,3 +265,12 @@ def test_nouveaux_chapitres_ont_des_fiches_sourcees():
 def test_consigne_harmonie_sans_ideal_ni_note():
     assert "aucune proportion « idéale »" in chapitres.CONSIGNE and "nombre d’or" in chapitres.CONSIGNE
     assert "peau irritée" in chapitres.CONSIGNE       # soins : précautions des sources (Cleveland Clinic, Henry Ford)
+
+
+def test_outil_gua_sha_sans_exemples_d_huile():
+    # analyse réelle du 28/11 : l'outil de gua sha portait la clé « huile » (exemples d'huile affichés sous l'outil)
+    b = bloc(); b["chapitres"]["soins"]["produits"] = [{"type": "Un outil de gua sha lisse", "cle": "huile", "pourquoi": "Pour tes pommettes."},
+                                                        {"type": "Une huile végétale légère", "cle": "huile", "pourquoi": "Pour glisser."}]
+    g = chapitres.nettoyer_guide(b, CAT, desc(), None)
+    p = next(c for c in g["chapitres"] if c["id"] == "soins")["produits"]
+    assert "cle" not in p[0] and p[1]["cle"] == "huile"

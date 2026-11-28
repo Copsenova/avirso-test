@@ -140,6 +140,11 @@ def _etiquette(t) -> str:
     return borner(t, 4) if isinstance(t, str) else ""
 
 
+def _cle_plausible(cle: str, type_: object) -> bool:
+    """Une clé d'exemples ne va pas à un objet d'une autre famille : l'outil de gua sha n'a pas d'exemples d'huile (analyse réelle du 28/11)."""
+    return not (cle == "huile" and "huile" not in str(type_).lower())
+
+
 class _Ecarte(Exception):
     """Raison (sans donnée personnelle) pour laquelle un chapitre n'est pas affiché."""
 
@@ -154,7 +159,7 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None) -> dict:
     sens = [s for s in (_texte(x, 30) for x in (c.get("sens") or [])[:3]) if s]
     routine = [{"geste": _texte(g.get("geste"), 6), "detail": _texte(g.get("detail"), 20), **({"picto": g["picto"]} if g.get("picto") in PICTOS else {})}
                for g in (c.get("routine") or [])[:4] if isinstance(g, dict) and _texte(g.get("geste"), 6)]
-    produits = [{"type": _texte(p.get("type"), 8), **({"cle": p["cle"]} if p.get("cle") in CLES else {}),
+    produits = [{"type": _texte(p.get("type"), 8), **({"cle": p["cle"]} if p.get("cle") in CLES and _cle_plausible(p["cle"], p.get("type")) else {}),
                  **({"pourquoi": w} if (w := _texte(p.get("pourquoi"), 20)) else {})}
                 for p in (c.get("produits") or [])[:4] if isinstance(p, dict) and _texte(p.get("type"), 8)]
     conseils = {}
