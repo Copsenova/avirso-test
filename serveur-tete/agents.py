@@ -26,16 +26,18 @@ Règles :
 - Décris seulement ce qui se voit. Si un point ne se voit pas bien (lumière, flou, cadrage), écris « indéterminé ».
 - Aucune note de beauté, aucun défaut, aucun jugement. Les caractéristiques sont décrites, jamais corrigées.
 - Ne devine ni l'origine, ni l'âge, ni le genre, ni une maladie ou un problème de peau médical.
+- Les proportions sont décrites telles qu'on les voit, jamais comparées à un idéal (nombre d'or, trois tiers égaux) : ces canons ne se vérifient pas sur les vrais visages. Une tête penchée fausse les proportions : dans ce cas, écris « indéterminé ».
+- Le grain de peau se décrit sans diagnostic : des pores visibles sont normaux, surtout sur le nez et les joues.
 - La carnation et le sous-ton servent au choix des teintes de maquillage : décris-les avec les mots d'un maquilleur.
 - La teinte Monk et la couleur des yeux sont des estimations sur photo : la lumière les fausse, dis-le dans « limites » si l'éclairage est coloré ou faible.
 - Réponds uniquement par un objet JSON valide, sans texte autour, de cette forme :
 {
  "cheveux": {"texture": "raides|ondulés|bouclés|crépus|indéterminé", "type_boucle": "1A à 4C, ou indéterminé", "longueur": "très courts|courts|mi-longs|longs|indéterminé", "coupe": "description courte", "couleur": "description courte", "remarques": "description courte"},
  "barbe": {"presence": "aucune|naissante|courte|moyenne|longue|indéterminé", "description": "forme, densité, contours", "poils_blancs": "oui|non|indéterminé"},
- "peau": {"carnation": "très claire|claire|moyenne|mate|foncée|très foncée|indéterminé", "teinte_monk": "nombre de 1 (la plus claire) à 10 (la plus foncée) sur l'échelle Monk, estimé sur les photos, ou indéterminé", "sous_ton": "chaud|froid|neutre|olive|indéterminé", "taches_de_rousseur": "aucune|quelques-unes|nombreuses|indéterminé", "rougeurs": "aucune|légères|marquées|indéterminé (la lumière et la chaleur peuvent en créer)", "aspect_visible": "brillance, sécheresse ou taches visibles sur les photos, ou indéterminé"},
+ "peau": {"carnation": "très claire|claire|moyenne|mate|foncée|très foncée|indéterminé", "teinte_monk": "nombre de 1 (la plus claire) à 10 (la plus foncée) sur l'échelle Monk, estimé sur les photos, ou indéterminé", "sous_ton": "chaud|froid|neutre|olive|indéterminé", "taches_de_rousseur": "aucune|quelques-unes|nombreuses|indéterminé", "rougeurs": "aucune|légères|marquées|indéterminé (la lumière et la chaleur peuvent en créer)", "aspect_visible": "brillance, sécheresse ou taches visibles sur les photos, ou indéterminé", "grain": "pores visibles ou peu visibles et où (nez, joues, front), texture lisse ou irrégulière, ou indéterminé"},
  "yeux": {"couleur": "marron foncé|marron|noisette|vert|gris|bleu|indéterminé", "cils": "courts|moyens|longs, droits ou recourbés, ou indéterminé", "forme": "en amande|ronds|tombants|paupière tombante|sans pli (monolid)|enfoncés|indéterminé"},
  "sourcils": "forme et densité",
- "visage": {"forme": "ovale|rond|carré|long|cœur|losange|triangle|indéterminé", "traits_marquants": ["2 à 4 traits décrits positivement"]},
+ "visage": {"forme": "ovale|rond|carré|long|cœur|losange|triangle|indéterminé", "traits_marquants": ["2 à 4 traits décrits positivement"], "etages": "hauteur relative du front, du nez et du bas du visage vus de face (ex. « front un peu plus haut que le bas du visage »), ou indéterminé si la tête n'est pas droite", "largeur_hauteur": "plutôt long|équilibré|plutôt large|indéterminé", "symetrie": "légères différences visibles entre les deux côtés, décrites sans jugement, ou indéterminé"},
  "lunettes": "portées|non portées",
  "fiabilite": "bonne|moyenne|faible",
  "limites": ["ce qui n'a pas pu être vu correctement"]
@@ -116,10 +118,10 @@ S = {"type": "string"}
 SCHEMA_ANALYSTE = _obj({
     "cheveux": _obj({"texture": S, "type_boucle": S, "longueur": S, "coupe": S, "couleur": S, "remarques": S}),
     "barbe": _obj({"presence": S, "description": S, "poils_blancs": S}),
-    "peau": _obj({"carnation": S, "teinte_monk": S, "sous_ton": S, "taches_de_rousseur": S, "rougeurs": S, "aspect_visible": S}),
+    "peau": _obj({"carnation": S, "teinte_monk": S, "sous_ton": S, "taches_de_rousseur": S, "rougeurs": S, "aspect_visible": S, "grain": S}),
     "yeux": _obj({"couleur": S, "cils": S, "forme": S}),
     "sourcils": S,
-    "visage": _obj({"forme": S, "traits_marquants": {"type": "array", "items": S}}),
+    "visage": _obj({"forme": S, "traits_marquants": {"type": "array", "items": S}, "etages": S, "largeur_hauteur": S, "symetrie": S}),
     "lunettes": S, "fiabilite": S, "limites": {"type": "array", "items": S}})
 SCHEMA_CONSEILLER = _obj({
     "accroche": S,

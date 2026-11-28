@@ -2,7 +2,7 @@ import copy, json, os
 import chapitres
 
 CAT = json.load(open(os.path.join(os.path.dirname(__file__), "catalogue.json"), encoding="utf-8"))
-IDS = ["cheveux", "peau", "barbe", "regard", "lunettes", "couleurs"]
+IDS = ["harmonie", "cheveux", "peau", "grain", "barbe", "regard", "lunettes", "couleurs", "soins"]
 
 
 def chap(premier, sur, audacieux):
@@ -26,7 +26,10 @@ def ferme(i):
 
 def bloc():
     return {"ouverture": ["Ton visage est ovale.", "Tes cheveux sont lisses.", "Ta peau est claire, sous-ton froid."],
-            "chapitres": {"cheveux": chap(ferme("carre_long"), ferme("mi_long_degrade"), ferme("carre_frange")),
+            "chapitres": {"harmonie": chap(libre("Volume sur le dessus"), libre("Frange légère"), libre("Monture marquée")),
+                          "grain": chap(libre("Nettoyant doux le soir"), libre("Niacinamide"), libre("Exfoliant doux")),
+                          "soins": chap(libre("Gua sha deux fois par semaine"), libre("Massage aux doigts"), libre("Rouleau le matin")),
+                          "cheveux": chap(ferme("carre_long"), ferme("mi_long_degrade"), ferme("carre_frange")),
                           "peau": chap(libre("SPF chaque matin"), libre("Routine en trois gestes"), libre("Teint léger")),
                           "barbe": chap(ferme("barbe_courte"), ferme("trois_jours"), ferme("barbe_moyenne")),
                           "regard": chap(libre("Gel à sourcils"), libre("Mascara brun"), libre("Liner étiré")),
@@ -45,7 +48,7 @@ def test_guide_complet():
     lun = next(c for c in g["chapitres"] if c["id"] == "lunettes")
     assert lun["conseils"]["premier"]["nom"] == "Wayfarer" and lun["titre"] == "Lunettes" and lun["zones"] == ["eyes", "nose"]
     assert all(lun["conseils"][r]["essai"] == "lunettes" for r in ("premier", "sur", "audacieux"))     # 28/11 : les montures s'essaient aussi
-    ch = g["chapitres"][0]
+    ch = next(c for c in g["chapitres"] if c["id"] == "cheveux")
     assert ch["conseils"]["premier"]["essai"] == "coupe" and ch["conseils"]["premier"]["id"] == "carre_long"
     assert ch["picto"] == "cheveux" and ch["conseils"]["eviter"]
     assert g["ouverture"]["phrases"][0] == "Ton visage est ovale."
@@ -228,3 +231,37 @@ def test_pieces_de_vetement_reprennent_la_raison_des_couleurs():
     b["chapitres"]["couleurs"] = {**chap(ferme("marine"), ferme("vert-olive"), ferme("bordeaux")), "produits": []}
     c = next(x for x in chapitres.nettoyer_guide(b, CAT, {"barbe": {"presence": "aucune"}}, None)["chapitres"] if x["id"] == "couleurs")
     assert all(p.get("pourquoi") for p in c["produits"])
+
+
+
+# 28/11 : chapitres Harmonie, Grain de peau et Soins du visage (deuxième cerveau : proportions, pores, massage et gua sha)
+def test_ordre_du_rendez_vous():
+    assert chapitres.ORDRE == IDS
+    assert set(chapitres.TABLE) == set(IDS) and set(chapitres.SUJETS) == set(IDS)
+
+
+def test_harmonie_sans_produit_reste_affichee():
+    b = bloc(); b["chapitres"]["harmonie"]["produits"] = []
+    g = chapitres.nettoyer_guide(b, CAT, desc(), None)
+    h = next(c for c in g["chapitres"] if c["id"] == "harmonie")
+    assert h["produits"] == []
+
+
+def test_grain_sans_produit_est_ecarte():
+    b = bloc(); b["chapitres"]["grain"]["produits"] = []
+    g = chapitres.nettoyer_guide(b, CAT, desc(), None)
+    assert "grain" not in [c["id"] for c in g["chapitres"]] and "produits" in g["ecartes"]["grain"]
+
+
+def test_nouveaux_chapitres_ont_des_fiches_sourcees():
+    savoir = json.load(open(os.path.join(os.path.dirname(__file__), "savoir.json"), encoding="utf-8"))
+    for cid, sujet in (("harmonie", "Proportions du visage"), ("grain", "Pores et grain de peau"), ("soins", "Massage et gua sha")):
+        assert sujet in chapitres.SUJETS[cid]
+        fiches = [f for f in savoir if f["sujet"] == sujet]
+        assert len(fiches) >= 3, sujet
+        assert all(f.get("source", "").startswith("https://") for f in fiches), sujet
+
+
+def test_consigne_harmonie_sans_ideal_ni_note():
+    assert "aucune proportion « idéale »" in chapitres.CONSIGNE and "nombre d’or" in chapitres.CONSIGNE
+    assert "peau irritée" in chapitres.CONSIGNE       # soins : précautions des sources (Cleveland Clinic, Henry Ford)

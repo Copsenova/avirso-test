@@ -167,10 +167,10 @@ def test_analyser_renvoie_le_guide():
     c = _ClientGuide()
     r = agents.analyser(c, [], CAT_COMPLET, None, styles=test_chapitres.CAT)
     ids = [x["id"] for x in r["guide"]["chapitres"]]
-    assert ids == ["cheveux", "peau", "regard", "lunettes", "couleurs"]      # pas de barbe visible
+    assert ids == ["harmonie", "cheveux", "peau", "grain", "regard", "lunettes", "couleurs", "soins"]      # pas de barbe visible
     assert r["guide"]["ecartes"] == {"barbe": "pas de barbe visible ni demandée"}
     chap = _appels_chapitre(c)
-    assert len(chap) == 5                       # le chapitre barbe n'est même pas demandé
+    assert len(chap) == 8                       # 8 chapitres depuis le 28/11 ; le chapitre barbe n'est même pas demandé
     for systeme, schema, budget in chap:
         assert set(schema["properties"]) == {"chapitre"} and "TUTOIEMENT" in systeme and budget >= 3000
 
@@ -222,7 +222,7 @@ def test_jetons_comptes_par_etape():
             r.usage = type("U", (), {"input_tokens": 100, "output_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0})()
             return r
     r = agents.analyser(C(), [], CAT_COMPLET, None, styles=test_chapitres.CAT)
-    assert r["jetons"]["entree"] == 100 * 8 and r["jetons"]["sortie"] == 10 * 8      # analyste, conseiller, ouverture, 5 chapitres
+    assert r["jetons"]["entree"] == 100 * 11 and r["jetons"]["sortie"] == 10 * 11      # analyste, conseiller, ouverture, 8 chapitres (28/11 : + harmonie, grain, soins)
 
 
 def test_guide_invalide_donne_none():
@@ -283,3 +283,12 @@ def test_appels_du_guide_rappellent_le_tutoiement():
     agents.analyser(c, [], CAT_COMPLET, None, styles=test_chapitres.CAT)
     notes = [consigne_de(m) for (_, s, _), m in zip(c.appels, c.messages_recus) if s and ({"chapitre", "ouverture"} & set(s["properties"]))]
     assert notes and all("jamais « vous »" in n for n in notes)
+
+
+def test_analyste_decrit_proportions_et_grain():
+    # 28/11 : sans ces deux descriptions, les chapitres Harmonie et Grain de peau n'auraient rien de vrai à dire
+    import agents
+    v = agents.SCHEMA_ANALYSTE["properties"]["visage"]["properties"]
+    assert {"etages", "largeur_hauteur", "symetrie"} <= set(v)
+    assert "grain" in agents.SCHEMA_ANALYSTE["properties"]["peau"]["properties"]
+    assert "jamais comparées à un idéal" in agents.CONSIGNE_ANALYSTE

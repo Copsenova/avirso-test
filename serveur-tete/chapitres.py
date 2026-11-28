@@ -3,10 +3,13 @@
 # Les choix viennent des listes fermées (coupes et barbes du catalogue, montures, couleurs de vêtements) ; tout est revérifié ici.
 import visagiste
 
-ORDRE = ["cheveux", "peau", "barbe", "regard", "lunettes", "couleurs"]
+ORDRE = ["harmonie", "cheveux", "peau", "grain", "barbe", "regard", "lunettes", "couleurs", "soins"]
 TABLE = {"cheveux": ("Cheveux", "cheveux", ["hair"]), "peau": ("Peau", "peau", ["cheeks"]), "barbe": ("Barbe", "barbe", ["chin", "jaw"]),
          "regard": ("Regard et sourcils", "yeux", ["eyes", "brows"]), "lunettes": ("Lunettes", "lunettes", ["eyes", "nose"]),
-         "couleurs": ("Couleurs", "vetements", ["neck"])}
+         "couleurs": ("Couleurs", "vetements", ["neck"]),
+         "harmonie": ("Harmonie du visage", "visage", ["forehead", "nose", "chin"]), "grain": ("Grain de peau", "peau", ["nose", "cheeks", "forehead"]),
+         "soins": ("Soins du visage", "outils", ["cheeks", "jaw", "forehead"])}
+SANS_PRODUIT = {"harmonie"}      # l'harmonie se joue avec la coupe, la barbe et la monture : pas de produit à acheter
 PICTOS = ["cheveux", "peau", "barbe", "yeux", "sourcils", "levres", "nez", "visage", "coupe", "couleur", "routine_jour", "routine_semaine",
           "produits", "soleil", "sommeil", "lunettes", "vetements", "outils", "alimentation"]
 # clés des exemples de produits de l'app (lot1/web/src/accueil/exemplesProduits.json) : types sans marque
@@ -60,6 +63,9 @@ SUJETS = {
     "regard": {"Sourcils", "Faux cils", "Couleur des yeux", "Couleur des sourcils"},
     "lunettes": {"Taille de monture", "Forme de monture"},
     "couleurs": {"Couleurs des vêtements", "Sous-tons et teint", "Carnations (échelles)"},
+    "harmonie": {"Proportions du visage", "Coupe et forme du visage", "Barbe selon la forme du visage", "Forme de monture"},
+    "grain": {"Pores et grain de peau", "Peau grasse", "Types de peau", "Niacinamide", "Rétinoïdes et rétinol", "Acides exfoliants (AHA)", "Écrans solaires"},
+    "soins": {"Massage et gua sha", "Hydratation : les trois familles"},
 }
 ESSAI_DU_CHAPITRE = {"cheveux": "coupe", "lunettes": "lunettes"}     # choix que le serveur sait essayer sur la photo (coupes.consigne)
 LISTE_DU_CHAPITRE = {"cheveux": "coupes", "barbe": "barbes", "lunettes": "montures", "couleurs": "couleurs_vetements"}
@@ -90,8 +96,9 @@ CONSIGNE = f"""
    Limites strictes (au-delà, la phrase est coupée à l'affichage) : ouverture, "sens", "pourquoi" et "eviter" : 30 mots au plus par phrase ;
    "vu" : 25 mots au plus ; "objectif" et "detail" : 20 mots au plus ; "type" d'un produit : 8 mots au plus ; "geste" : 6 mots au plus.
    - "ouverture" : 3 phrases au plus, dans cet ordre : la forme de son visage, ses cheveux, sa peau et son sous-ton.
-   - "chapitres" : une liste, un objet par chapitre, avec "chapitre" = cheveux, peau, barbe, regard (yeux et sourcils), lunettes ou
-     couleurs (des vêtements), dans cet ordre. Pour chacun :
+   - "chapitres" : une liste, un objet par chapitre, avec "chapitre" = harmonie (l'équilibre de l'ensemble du visage), cheveux, peau,
+     grain (grain de peau : pores et texture), barbe, regard (yeux et sourcils), lunettes, couleurs (des vêtements) ou soins (massage
+     du visage et gua sha), dans cet ordre. Pour chacun :
      "afficher" : false si la description ne donne pas assez de matière fiable ; "lunettes" s'affiche même si la personne ne porte pas de lunettes
        (le choix d'une monture, de vue ou de soleil, dépend de la forme du visage) ; pour "barbe", false si aucune barbe n'est visible
        et que la personne n'a pas choisi l'objectif « barbe » (tu ne devines jamais le genre).
@@ -106,6 +113,16 @@ CONSIGNE = f"""
      "produits" : 1 à 4 types de produits (jamais de marque) ; pour "couleurs", des pièces de vêtement (ex. « Un haut vert olive ») ;
        pour "lunettes", la monture à essayer chez un opticien ; "cle" parmi : {", ".join(CLES)} (ou "") ;
        "pourquoi" : 20 mots au plus, la raison POUR CETTE PERSONNE, reliée à ce que tu as vu (ex. « Tes taches de rousseur foncent vite au soleil. »).
+   - "harmonie" : "vu" reprend les proportions décrites (étages du visage, largeur et hauteur, légères différences entre les côtés),
+     telles qu'on les voit : aucune proportion « idéale », jamais le nombre d’or ni des « trois tiers égaux » comme norme (ces canons
+     ne se vérifient pas sur les vrais visages), aucune note. "sens" : comment la coupe, la barbe et la monture jouent sur l'équilibre perçu.
+     Les trois choix sont ces leviers ("nom" court, ex. « Volume sur le dessus »). "produits" : [] (aucun produit).
+     "afficher" : false si les proportions sont « indéterminé » ou la fiabilité faible.
+   - "grain" : pores, texture et brillance décrits, sans diagnostic (des pores visibles sont normaux) ; soins et produits tirés des fiches.
+   - "soins" : massage du visage ou gua sha, en disant que les effets sont modestes et peu étudiés (voir les fiches) ; gestes légers,
+     du centre du visage vers l'extérieur, sur une peau hydratée ; "eviter" rappelle de ne jamais le faire sur une peau irritée, des boutons,
+     une plaie, un coup de soleil, ni après une injection ou une chirurgie récente. "produits" : un outil de gua sha, une huile ou un sérum
+     pour faire glisser l'outil (cle "huile").
    Un savoir-faire ou une tendance n'est jamais présenté comme un fait prouvé. Aucune note de beauté, aucun défaut, aucun diagnostic.
 """
 
@@ -164,7 +181,7 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None) -> dict:
     if cid == "couleurs" and not produits:      # une palette n'a pas de produit de soin : les pièces viennent des couleurs choisies (liste fermée)
         produits = [{"type": f"Un vêtement {conseils[r]['nom'][:1].lower()}{conseils[r]['nom'][1:]}", "pourquoi": _texte(conseils[r]["pourquoi"], 20)}
                     for r in ("premier", "sur", "audacieux")]
-    manque = [n for n, ok in (("vu", len(vu) >= 2), ("sens", sens), ("objectif", objectif), ("routine", len(routine) >= 3), ("produits", produits)) if not ok]
+    manque = [n for n, ok in (("vu", len(vu) >= 2), ("sens", sens), ("objectif", objectif), ("routine", len(routine) >= 3), ("produits", produits or cid in SANS_PRODUIT)) if not ok]
     if manque:
         raise _Ecarte("incomplet : " + ", ".join(manque))
     titre, picto, zones = TABLE[cid]
