@@ -292,3 +292,16 @@ def test_analyste_decrit_proportions_et_grain():
     assert {"etages", "largeur_hauteur", "symetrie"} <= set(v)
     assert "grain" in agents.SCHEMA_ANALYSTE["properties"]["peau"]["properties"]
     assert "jamais comparées à un idéal" in agents.CONSIGNE_ANALYSTE
+
+
+def test_atlas_va_aux_chapitres_pas_au_conseiller():
+    import json
+    import test_chapitres
+    c = _ClientGuide()
+    atlas = [{"id": "A-9", "sujet": "Routine type : hair", "titre": "Routine cheveux lavage", "texte": "1. Pré-poo."},
+             {"id": "A-8", "sujet": "Massage et gua sha : étapes", "titre": "Gua sha étapes", "texte": "1. Cou."}]
+    agents.analyser(c, [], CAT_COMPLET, None, styles=test_chapitres.CAT, atlas=atlas)
+    textes = [json.dumps(m, ensure_ascii=False) for m in c.messages_recus]
+    avec = [t for t in textes if "Routine cheveux lavage" in t]
+    assert len(avec) == 1 and "uniquement le chapitre « cheveux »" in avec[0]       # le seul appel du chapitre cheveux
+    assert sum("Gua sha étapes" in t for t in textes) == 1                           # et le chapitre soins

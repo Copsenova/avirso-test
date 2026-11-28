@@ -56,6 +56,7 @@ image = (
     .add_local_file("serveur-tete/visagiste.py", "/root/visagiste.py")
     .add_local_file("serveur-tete/chapitres.py", "/root/chapitres.py")
     .add_local_file("serveur-tete/savoir.json", "/root/savoir.json")
+    .add_local_file("serveur-tete/atlas.json", "/root/atlas.json")      # pistes ATLAS de la bibliothèque (exporter_atlas.py, 28/11)
     .add_local_file("serveur-tete/coupes.py", "/root/coupes.py")
     .add_local_file("serveur-tete/catalogue.json", "/root/catalogue.json")
 )
@@ -277,7 +278,7 @@ def analyser_photos(photos: list[bytes], reponses: dict | None = None) -> dict:
     try:
         import anthropic, agents
         r = agents.analyser(anthropic.Anthropic(), photos, json.load(open("/root/savoir.json", encoding="utf-8")), reponses,
-                            styles=json.load(open("/root/catalogue.json", encoding="utf-8")))
+                            styles=json.load(open("/root/catalogue.json", encoding="utf-8")), atlas=json.load(open("/root/atlas.json", encoding="utf-8")))
         r["secondes"] = round(time.time() - t0, 1)
         return r
     except Exception as e:

@@ -239,7 +239,7 @@ def nettoyer(conseil: dict, catalogue: list) -> dict:
     return {"accroche": accroche, "sujets": sujets, "suite": suite, "texte": f"{accroche} {suite}".strip(), "points": points, "selection": selection[:24]}      # texte : anciennes versions de l'app
 
 
-def analyser(client, photos: list, catalogue: list, reponses: dict | None = None, styles: dict | None = None) -> dict:
+def analyser(client, photos: list, catalogue: list, reponses: dict | None = None, styles: dict | None = None, atlas: list | None = None) -> dict:
     """photos : contenu des fichiers (face, puis les côtés). Renvoie la description, l'analyse à afficher, les points et les fiches choisies."""
     import time
     temps, t0, jetons = {}, time.time(), {}
@@ -248,6 +248,9 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
     temps["analyste"] = round(time.time() - t0, 1)
     cat = [{"id": f["id"], "sujet": f["sujet"], "titre": f["titre"], "texte": f["texte"][:400], "niveau": f["niveau"], "nature": f.get("nature", ""), "releve": f.get("releve", "")} for f in catalogue]
     entree = {"description": description, "reponses": reponses or {}, "catalogue": cat}
+    entree_atlas = []
+    if atlas:      # pistes ATLAS : seulement pour les appels de chapitres (chapitres.entree_du_chapitre), pas pour le conseiller
+        entree_atlas = [{k: f[k] for k in ("sujet", "titre", "texte", "forme", "zone") if f.get(k)} for f in atlas]
     schema, consigne, budget = SCHEMA_CONSEILLER, CONSIGNE_CONSEILLER, 8000
     if styles:      # recommandations du visagiste, choisies dans des listes fermées
         entree["listes"] = visagiste.listes_pour_le_modele(styles)
@@ -273,7 +276,7 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
             f_conseil = pool.submit(_appeler, client, consigne, texte, budget, schema, "conseiller", jetons)
             f_ouv = pool.submit(_appeler, client, systeme_guide, donnees({"description": description, "reponses": reponses or {}}, CONSIGNE_OUVERTURE_SEULE),
                                 1500, chapitres.SCHEMA_OUVERTURE, "ouverture", jetons)
-            f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(chapitres.entree_du_chapitre(entree, c), CONSIGNE_CHAPITRE_SEUL.format(c=c)),
+            f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(chapitres.entree_du_chapitre({**entree, "atlas": entree_atlas}, c), CONSIGNE_CHAPITRE_SEUL.format(c=c)),
                                      4000, chapitres.schema_chapitre(styles), f"chapitre {c}", jetons) for c in a_rediger}
             brut = f_conseil.result()
             temps["conseiller"] = round(time.time() - t1, 1)

@@ -274,3 +274,29 @@ def test_outil_gua_sha_sans_exemples_d_huile():
     g = chapitres.nettoyer_guide(b, CAT, desc(), None)
     p = next(c for c in g["chapitres"] if c["id"] == "soins")["produits"]
     assert "cle" not in p[0] and p[1]["cle"] == "huile"
+
+
+# 28/11 : contenu ATLAS inutilisé jusque-là (routines, formes de visage, protocoles), filtré par chapitre et par forme du visage
+ATLAS = [{"id": "A-1", "sujet": "Forme du visage : coiffure", "titre": "Visage ovale — coiffure", "texte": "t", "forme": "ovale"},
+         {"id": "A-2", "sujet": "Forme du visage : coiffure", "titre": "Visage rond — coiffure", "texte": "t", "forme": "rond"},
+         {"id": "A-3", "sujet": "Forme du visage : barbe", "titre": "Visage ovale — barbe", "texte": "t", "forme": "ovale"},
+         {"id": "A-4", "sujet": "Routine type : hair", "titre": "Routine cheveux", "texte": "t"},
+         {"id": "A-5", "sujet": "Gestes généraux", "titre": "Nettoyage doux", "texte": "t", "zone": "joues"},
+         {"id": "A-6", "sujet": "Gestes généraux", "titre": "Coiffures serrées", "texte": "t", "zone": "cheveux"},
+         {"id": "A-7", "sujet": "Massage et gua sha : étapes", "titre": "Gua sha", "texte": "t"}]
+
+
+def _atlas(cid, forme="ovale"):
+    e = {"description": {"visage": {"forme": forme}}, "reponses": {}, "catalogue": [], "atlas": ATLAS}
+    return [f["id"] for f in chapitres.entree_du_chapitre(e, cid).get("atlas", [])]
+
+
+def test_atlas_par_chapitre_et_forme():
+    assert _atlas("cheveux") == ["A-1", "A-4", "A-6"]          # coiffure de SA forme, routine cheveux, geste de la zone cheveux
+    assert _atlas("harmonie") == ["A-1", "A-3"]                 # pistes de sa forme seulement
+    assert _atlas("peau") == ["A-5"] and _atlas("soins") == ["A-7"]
+    assert set(_atlas("harmonie", "indéterminé")) == {"A-1", "A-2", "A-3"}     # forme inconnue : toutes les pistes
+
+
+def test_consigne_explique_atlas():
+    assert "« atlas »" in chapitres.CONSIGNE and "jamais comme un fait" in chapitres.CONSIGNE

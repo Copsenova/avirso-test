@@ -71,12 +71,44 @@ ESSAI_DU_CHAPITRE = {"cheveux": "coupe", "lunettes": "lunettes"}     # choix que
 LISTE_DU_CHAPITRE = {"cheveux": "coupes", "barbe": "barbes", "lunettes": "montures", "couleurs": "couleurs_vetements"}
 
 
+# Contenu ATLAS exporté de la bibliothèque (exporter_atlas.py, 28/11) : savoir-faire non vérifié, réparti par chapitre.
+ATLAS_DU_CHAPITRE = {
+    "harmonie": {"Forme du visage : coiffure", "Forme du visage : barbe", "Forme du visage : lunettes"},
+    "cheveux": {"Forme du visage : coiffure", "Routine type : hair", "360 waves", "Sabots de tondeuse"},
+    "peau": {"Routine selon le type de peau", "Routine type : skin", "Soin des lèvres"},
+    "grain": {"Routine selon le type de peau", "Routine type : skin"},
+    "barbe": {"Forme du visage : barbe", "Styles de barbe : techniques", "Sabots de tondeuse"},
+    "regard": {"Forme du visage : sourcils", "Forme du visage : maquillage", "Sourcils : formes et techniques", "Maquillage : gestes", "Routine type : makeup"},
+    "lunettes": {"Forme du visage : lunettes"},
+    "couleurs": set(),
+    "soins": {"Massage et gua sha : étapes"},
+}
+ZONES_GESTES = {"cheveux": {"cheveux"}, "peau": {"joues", "front", "visage"}, "grain": {"joues", "visage"}, "barbe": {"barbe", "moustache"}, "regard": {"yeux"}}
+FORMES = {"long": "rectangulaire", "triangle": "triangulaire"}      # mots de l'analyste → mots de la bibliothèque
+
+
+def _atlas_pour(f: dict, cid: str, description) -> bool:
+    if f.get("sujet") == "Gestes généraux":
+        return f.get("zone") in ZONES_GESTES.get(cid, set())
+    if f.get("sujet") not in ATLAS_DU_CHAPITRE.get(cid, set()):
+        return False
+    if f.get("forme"):      # pistes de visagiste : celles de sa forme seulement, toutes si la forme n'est pas sûre
+        v = (description or {}).get("visage") if isinstance(description, dict) else None
+        forme = str((v or {}).get("forme", "") if isinstance(v, dict) else "").strip().lower()
+        forme = FORMES.get(forme, forme)
+        return forme in ("", "indéterminé") or f["forme"] == forme
+    return True
+
+
 def entree_du_chapitre(entree: dict, cid: str) -> dict:
     """Données d'un appel de chapitre : la description et les réponses, les fiches de son sujet (un sujet inconnu va partout
     plutôt que nulle part) et sa seule liste fermée (vrai essai du 27/11 : 373 000 jetons d'entrée en envoyant tout à chaque appel)."""
     connus = set().union(*SUJETS.values())
     cat = [f for f in entree.get("catalogue", []) if f.get("sujet") in SUJETS[cid] or f.get("sujet") not in connus]
     out = {"description": entree.get("description"), "reponses": entree.get("reponses", {}), "catalogue": cat}
+    atlas = [f for f in entree.get("atlas") or [] if _atlas_pour(f, cid, entree.get("description"))]
+    if atlas:
+        out["atlas"] = atlas
     nom = LISTE_DU_CHAPITRE.get(cid)
     if nom and nom in (entree.get("listes") or {}):
         out["listes"] = {nom: entree["listes"][nom]}
@@ -123,6 +155,9 @@ CONSIGNE = f"""
      du centre du visage vers l'extérieur, sur une peau hydratée ; "eviter" rappelle de ne jamais le faire sur une peau irritée, des boutons,
      une plaie, un coup de soleil, ni après une injection ou une chirurgie récente. "produits" : un outil de gua sha, une huile ou un sérum
      pour faire glisser l'outil (cle "huile").
+   Le champ « atlas » (s'il est là) donne des pistes de la bibliothèque AVIRSO : routines types, pistes de visagistes selon la forme du
+   visage, techniques (barbes, sourcils, sabots), gestes de maquillage et de massage. Ce sont des savoir-faire non vérifiés : sers-t'en
+   pour être concret (étapes, longueurs, gestes), en les adaptant à ce que tu vois, jamais comme un fait prouvé ni comme une règle.
    Un savoir-faire ou une tendance n'est jamais présenté comme un fait prouvé. Aucune note de beauté, aucun défaut, aucun diagnostic.
 """
 
