@@ -270,7 +270,7 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
         systeme_guide = consigne + chapitres.CONSIGNE
         texte = [{"type": "text", "text": json.dumps(entree, ensure_ascii=False)}]
         donnees = lambda e, note: [{"type": "text", "text": json.dumps(e, ensure_ascii=False)}, {"type": "text", "text": note.strip()}]
-        a_rediger = [c for c in chapitres.ORDRE if c != "barbe" or chapitres.barbe_attendue(description, reponses)]
+        a_rediger = [c for c in chapitres.ORDRE if chapitres.attendu(c, description, reponses)]
         t1 = time.time()
         with ThreadPoolExecutor(2 + len(a_rediger)) as pool:
             f_conseil = pool.submit(_appeler, client, consigne, texte, budget, schema, "conseiller", jetons)

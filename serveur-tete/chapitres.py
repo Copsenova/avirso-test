@@ -122,6 +122,17 @@ def barbe_attendue(description: dict, reponses: dict | None) -> bool:
     return presence in BARBE_VISIBLE or "barbe" in ((reponses or {}).get("objectifs") or [])
 
 
+def lunettes_attendues(description: dict, reponses: dict | None) -> bool:
+    """Chapitre lunettes : seulement si la personne en porte sur ses photos ou en parle (30/11 : tout le monde n'en porte pas)."""
+    porte = str(description.get("lunettes", "") if isinstance(description, dict) else "").strip().lower()
+    r = reponses or {}
+    return porte.startswith("port") or "lunettes" in (r.get("objectifs") or []) or "lunette" in str(r.get("message", "")).lower()
+
+
+def attendu(cid: str, description: dict, reponses: dict | None) -> bool:
+    return barbe_attendue(description, reponses) if cid == "barbe" else lunettes_attendues(description, reponses) if cid == "lunettes" else True
+
+
 CONSIGNE = f"""
 4. Le bloc "guide" : le rendez-vous visagiste que la personne lira écran par écran, AU TUTOIEMENT (« je vois », « ton visage », « je te conseille »),
    comme un visagiste qui lui parle en face : phrases courtes, chaleureuses, un collégien doit comprendre, tout mot du métier expliqué.
@@ -244,6 +255,9 @@ def nettoyer_guide(b, cat: dict, description: dict, reponses: dict | None, echec
     for cid in ORDRE:
         if cid == "barbe" and not a_barbe:
             ecartes[cid] = "pas de barbe visible ni demandée"
+            continue
+        if cid == "lunettes" and not lunettes_attendues(description, reponses):
+            ecartes[cid] = "pas de lunettes portées ni demandées"
             continue
         if cid in (echecs or {}):
             ecartes[cid] = f"appel en échec : {echecs[cid]}"

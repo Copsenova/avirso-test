@@ -152,7 +152,7 @@ class _ClientGuide(_Client):
             self.messages_recus = getattr(self, "messages_recus", []) + [messages]
             self.budgets.append(max_tokens)
         if system == agents.CONSIGNE_ANALYSTE:
-            return _Rep('{"fiabilite": "bonne", "limites": [], "cheveux": {"texture": "raides"}, "barbe": {"presence": "aucune"}}')
+            return _Rep('{"fiabilite": "bonne", "limites": [], "cheveux": {"texture": "raides"}, "barbe": {"presence": "aucune"}, "lunettes": "portées"}')
         if schema and ({"chapitre", "ouverture"} & set(schema["properties"])):
             return _Rep(_reponse_guide(system, schema, messages))
         return _Rep(json.dumps(conseil(visagiste={})))

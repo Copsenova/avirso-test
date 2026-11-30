@@ -38,7 +38,7 @@ def bloc():
 
 
 def desc(barbe="courte", texture="raides"):
-    return {"cheveux": {"texture": texture}, "barbe": {"presence": barbe}}
+    return {"cheveux": {"texture": texture}, "barbe": {"presence": barbe}, "lunettes": "portées"}      # porte des lunettes : les 9 chapitres
 
 
 def test_guide_complet():
@@ -186,7 +186,7 @@ def test_chapitre_ecarte_donne_sa_raison():
     b = bloc()
     b["chapitres"]["couleurs"] = chap(ferme("Fuchsia fluo"), ferme("vert-olive"), ferme("bordeaux"))
     b["chapitres"]["lunettes"] = {**b["chapitres"]["lunettes"], "afficher": False}
-    r = chapitres.nettoyer_guide(b, CAT, {"barbe": {"presence": "aucune"}}, None)
+    r = chapitres.nettoyer_guide(b, CAT, {"barbe": {"presence": "aucune"}, "lunettes": "portées"}, None)
     assert r["ecartes"]["couleurs"].startswith("premier : identifiant hors liste")
     assert r["ecartes"]["lunettes"] == "afficher faux"
     assert "barbe" in r["ecartes"]
@@ -300,3 +300,20 @@ def test_atlas_par_chapitre_et_forme():
 
 def test_consigne_explique_atlas():
     assert "« atlas »" in chapitres.CONSIGNE and "jamais comme un fait" in chapitres.CONSIGNE
+
+
+# 30/11 : tout le monde ne porte pas de lunettes — le chapitre n'est plus obligatoire
+def test_lunettes_seulement_si_portees_ou_demandees():
+    assert not chapitres.lunettes_attendues({"lunettes": "non portées"}, None)
+    assert not chapitres.lunettes_attendues({}, {"objectifs": ["coupe"]})
+    assert chapitres.lunettes_attendues({"lunettes": "portées"}, None)
+    assert chapitres.lunettes_attendues({"lunettes": "non portées"}, {"objectifs": ["lunettes"]})
+    assert chapitres.lunettes_attendues({"lunettes": "non portées"}, {"message": "Je cherche des lunettes de vue"})
+
+
+def test_guide_sans_lunettes_quand_non_portees():
+    d = desc(); d["lunettes"] = "non portées"
+    g = chapitres.nettoyer_guide(bloc(), CAT, d, None)
+    assert "lunettes" not in [c["id"] for c in g["chapitres"]] and "lunettes" in g["ecartes"]
+    d["lunettes"] = "portées"
+    assert "lunettes" in [c["id"] for c in chapitres.nettoyer_guide(bloc(), CAT, d, None)["chapitres"]]
