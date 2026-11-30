@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Avirso · Essai du carrousel de coupes</title>
+<style>
+:root{--encre:#16201f;--encre2:#4a5857;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{font-family:var(--mono);color:var(--encre);background:linear-gradient(180deg,#6f8187 0,#b4c2c1 38%,#e3e8e7 100%);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.page{height:100dvh;display:grid;grid-template-rows:auto 1fr auto;padding:max(10px,env(safe-area-inset-top)) 0 max(12px,env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;justify-content:space-between;padding:4px 16px 0}
+.marque{font-weight:700;letter-spacing:.14em;font-size:15px}
+.fiche{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid rgba(22,32,31,.4);background:rgba(255,255,255,.4);font:600 12.5px/1 var(--mono);color:var(--encre);display:flex;align-items:center;gap:6px;text-decoration:none}
+.scene{position:relative;perspective:1100px;perspective-origin:50% 46%;overflow:visible;min-height:0}
+.anneau{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d;will-change:transform}
+.carte{position:absolute;left:0;top:0;width:var(--l);height:var(--h);margin:calc(var(--h)/-2) 0 0 calc(var(--l)/-2);border-radius:26px;overflow:hidden;background:#cfd6d6;transform-style:preserve-3d;backface-visibility:hidden;box-shadow:0 30px 50px -30px rgba(10,20,20,.7);transition:filter .25s,opacity .25s}
+.carte img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%;pointer-events:none;transition:opacity .25s}
+.carte img.cote{opacity:0}
+.carte.tournee img.cote{opacity:1}
+.carte.tournee img.face{opacity:0}
+.carte:not(.centre){filter:brightness(.82) saturate(.9)}
+.carte .bas{position:absolute;left:0;right:0;bottom:0;padding:44px 14px 13px;background:linear-gradient(180deg,transparent,rgba(12,20,20,.72));color:#fff}
+.carte .nom{font-weight:700;font-size:17px;line-height:1.15}
+.carte .sous{font-size:11.5px;opacity:.86;margin-top:3px}
+.carte .etat{position:absolute;right:12px;top:12px;min-width:34px;height:34px;padding:0 10px;border-radius:17px;display:none;align-items:center;justify-content:center;font:700 12px/1 var(--mono);background:rgba(255,255,255,.92);color:var(--encre)}
+.carte[data-avis="oui"] .etat,.carte[data-avis="non"] .etat{display:flex}
+.carte[data-avis="non"]{opacity:.45}
+.carte .vue{position:absolute;left:12px;top:12px;height:28px;padding:0 10px;border-radius:14px;display:flex;align-items:center;font:600 10.5px/1 var(--mono);background:rgba(255,255,255,.75);color:var(--encre)}
+.dit{margin:10px 18px 0;min-height:104px}
+.dit .qui{font-size:11px;font-weight:700;letter-spacing:.08em;opacity:.7;margin:0 0 4px}
+.dit p{margin:0;font-size:15px;line-height:1.42;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.gestes{display:flex;justify-content:space-between;margin:10px 18px 0;font-size:11px;color:var(--encre2)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.essai{margin:8px 18px 0;font-size:9.5px;opacity:.55}
+</style>
+</head>
+<body>
+<div class="page">
+  <header><span class="marque">AVIRSO</span><a class="fiche" href="./index.html" id="fiche" aria-live="polite">Ma fiche · 0</a></header>
+  <div class="scene" id="scene" role="group" aria-roledescription="carrousel" aria-label="Coupes essayées sur le visage. Flèches gauche et droite pour changer, haut pour garder, bas pour écarter."><div class="anneau" id="anneau"></div></div>
+  <div>
+    <div class="dit"><p class="qui">TON VISAGISTE</p><p id="dit" aria-live="polite"></p></div>
+    <div class="gestes" aria-hidden="true"><span>← → essayer</span><span>↑ garder · ↓ écarter</span><span>toucher : profil</span></div>
+    <p class="essai">Essai de mise en page · images générées par un modèle · visage fictif</p>
+  </div>
+</div>
+<script>
+// Essai du 30/11 : carrousel de coupes en anneau (cartes hautes, celle du centre de face), sur la personne fictive de la démo.
+// Les phrases sont rédigées pour ce visage fictif (front haut, ovale, pommettes hautes, cheveux lisses, yeux noisette).
+const COUPES = [
+  ['avant', 'Aujourd’hui', 'Attachés bas, tous les jours', 'Voilà ton point de départ. Tes cheveux tirés dégagent tout le front : il paraît plus haut qu’il ne l’est. Glisse pour voir ce qui change.'],
+  ['coupe-carre_long', 'Carré long', 'Sous la mâchoire, raie de côté', 'C’est celle que je te conseille. La raie de côté casse la ligne du front, la longueur s’arrête sous la mâchoire et suit ton ovale. Peu d’entretien.'],
+  ['coupe-long_frange_rideau', 'Long, frange rideau', 'Longueur gardée, deux mèches', 'Tu gardes ta longueur. Les deux mèches ouvertes couvrent les côtés du front et ramènent le regard vers tes pommettes.'],
+  ['coupe-carre_frange', 'Carré avec frange', 'Frange droite, aux sourcils', 'Le choix le plus marqué. La frange raccourcit nettement le front et encadre tes yeux noisette. Elle demande une retouche toutes les trois à quatre semaines.'],
+  ['coupe-mi_long_degrade', 'Mi-long dégradé', 'Épaules, mouvement léger', 'Proche de ta longueur actuelle. Le dégradé donne du mouvement autour du visage, mais le front reste dégagé : l’effet est plus discret.'],
+  ['coupe-shag', 'Shag', 'Dégradé marqué, effilé', 'Beaucoup de mouvement et de volume en haut. Sur tes cheveux lisses, il faudra le coiffer chaque matin pour qu’il tienne.'],
+  ['coupe-carre_plongeant', 'Carré plongeant', 'Court derrière, long devant', 'Il dessine la mâchoire et dégage la nuque. Le front reste à découvert : à porter avec une raie de côté.'],
+  ['coupe-carre_boucle', 'Carré bouclé', 'Boucles, volume sur les côtés', 'Le volume sur les côtés équilibre un front haut. Tes cheveux sont lisses : ces boucles demandent un fer ou une permanente.'],
+  ['coupe-pixie', 'Pixie', 'Très court', 'Tout le visage est à découvert, front compris. Tes pommettes le portent bien, mais c’est l’inverse de ce qu’on cherche pour adoucir le front.'],
+];
+const N = COUPES.length, PAS = 360 / N, REDUIT = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const scene = document.getElementById('scene'), anneau = document.getElementById('anneau'), dit = document.getElementById('dit'), fiche = document.getElementById('fiche');
+anneau.innerHTML = COUPES.map(([id, nom, sous], i) => `<div class="carte" data-i="${i}" aria-label="${nom}"><img class="face" src="./coupes-demo/${id}_face.webp" alt="" ${i > 2 && i < N - 1 ? 'loading="lazy"' : ''}><img class="cote" src="./coupes-demo/${id}_vue0.webp" alt="" loading="lazy"><span class="vue">de face</span><span class="etat"></span><div class="bas"><div class="nom">${nom}</div><div class="sous">${sous}</div></div></div>`).join('');
+const cartes = [...anneau.children];
+let angle = 0, cible = 0, rayon = 0, centre = -1, ecrit = 0;
+function mesurer() {
+  const H = scene.clientHeight, W = scene.clientWidth, h = Math.min(H * 0.94, W * 0.76 / 0.7), l = h * 0.7;
+  anneau.style.setProperty('--l', l + 'px'); anneau.style.setProperty('--h', h + 'px');
+  rayon = Math.max(l * 1.02 / (2 * Math.tan(Math.PI / N)), l * 1.25);
+  cartes.forEach((c, i) => { c.style.transform = `rotateY(${i * PAS}deg) translateZ(${rayon}px)`; });
+  poser();
+}
+function poser() { anneau.style.transform = `translateZ(${-rayon}px) rotateY(${-angle}deg)`; }
+const indice = a => ((Math.round(a / PAS) % N) + N) % N;
+function dire(i) {
+  clearInterval(ecrit); const t = COUPES[i][3];
+  if (REDUIT) { dit.textContent = t; return; }
+  let k = 0; dit.textContent = ''; dit.setAttribute('aria-label', t);
+  ecrit = setInterval(() => { k += 2; dit.textContent = t.slice(0, k); if (k >= t.length) clearInterval(ecrit); }, 16);
+}
+function centrer() {
+  const i = indice(cible); if (i === centre) return; centre = i;
+  cartes.forEach((c, j) => { c.classList.toggle('centre', j === i); c.setAttribute('aria-current', String(j === i)); });
+  dire(i);
+}
+let anim = 0;
+function aller(a, direct) {
+  cible = a; centrer(); cancelAnimationFrame(anim);
+  if (direct || REDUIT) { angle = cible; poser(); return; }
+  const tic = () => { angle += (cible - angle) * 0.2; if (Math.abs(cible - angle) < 0.05) angle = cible; poser(); if (angle !== cible) anim = requestAnimationFrame(tic); };
+  anim = requestAnimationFrame(tic);
+}
+function avis(v) {
+  if (centre === 0) return;      // la photo de départ ne se note pas
+  const c = cartes[centre]; if (c.dataset.avis === v) delete c.dataset.avis; else c.dataset.avis = v;
+  c.querySelector('.etat').textContent = c.dataset.avis === 'oui' ? 'gardée' : c.dataset.avis === 'non' ? 'écartée' : '';
+  const n = cartes.filter(x => x.dataset.avis === 'oui').length; fiche.textContent = `Ma fiche · ${n}`;
+  if (c.dataset.avis) setTimeout(() => aller(Math.round(cible / PAS) * PAS + PAS), 260);
+}
+function tourner() { const c = cartes[centre]; c.classList.toggle('tournee'); c.querySelector('.vue').textContent = c.classList.contains('tournee') ? 'de trois-quarts' : 'de face'; }
+// gestes : côté = parcourir (avec élan), haut = garder, bas = écarter, toucher = l'autre angle
+let d = null;
+scene.addEventListener('pointerdown', e => { d = { x: e.clientX, y: e.clientY, a: angle, t: performance.now(), axe: '' }; cancelAnimationFrame(anim); scene.setPointerCapture(e.pointerId); });
+scene.addEventListener('pointermove', e => {
+  if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.axe && Math.hypot(dx, dy) > 8) d.axe = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+  if (d.axe === 'x') { angle = d.a - dx / (scene.clientWidth * 0.62) * PAS; poser(); }
+  if (d.axe === 'y') cartes[centre].style.translate = `0 ${dy * 0.5}px`;
+});
+const fin = e => {
+  if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y, dt = Math.max(1, performance.now() - d.t), axe = d.axe; d = null;
+  if (centre >= 0) cartes[centre].style.translate = '';
+  if (axe === 'x') { const elan = -dx / dt * 0.35 * PAS / 4; aller(Math.round((angle + elan) / PAS) * PAS); }
+  else if (axe === 'y') { if (dy < -50) avis('oui'); else if (dy > 50) avis('non'); }
+  else if (e.type === 'pointerup') tourner();
+};
+scene.addEventListener('pointerup', fin); scene.addEventListener('pointercancel', fin);
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') aller(Math.round(cible / PAS) * PAS + PAS); else if (e.key === 'ArrowLeft') aller(Math.round(cible / PAS) * PAS - PAS);
+  else if (e.key === 'ArrowUp') avis('oui'); else if (e.key === 'ArrowDown') avis('non'); else if (e.key === ' ' || e.key === 'Enter') tourner(); else return;
+  e.preventDefault();
+});
+scene.tabIndex = 0; new ResizeObserver(mesurer).observe(scene); mesurer(); aller(0, true);
+</script>
+</body>
+</html>
