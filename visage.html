@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Avirso · Ton visagiste de poche</title>
+<style>
+:root{--encre:#16201f;--encre2:#4a5857;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--texte:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{font-family:var(--texte);color:var(--encre);background:#c9d2d2;overflow:hidden}
+.scene{position:fixed;inset:0;overflow:hidden}
+.scene img.visage{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 22%;transition:opacity .35s}
+.scene img.visage.dessous{opacity:0}
+.voile{position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,30,30,.34) 0,transparent 16%,transparent 52%,rgba(226,232,231,.94) 86%);pointer-events:none}
+header{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:max(12px,env(safe-area-inset-top)) 16px 0;z-index:5;pointer-events:none}
+header .bouton{pointer-events:auto}
+.marque{font:700 15px/1 var(--mono);letter-spacing:.14em;color:#fff}
+.bouton{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:600 13px/1 var(--mono);color:var(--encre);cursor:pointer}
+.point{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:0;background:none;padding:0;cursor:pointer;z-index:2}
+.point::before{content:"";position:absolute;inset:15px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(22,32,31,.25),0 0 14px 3px rgba(255,255,255,.7)}
+.point::after{content:"";position:absolute;inset:6px;border-radius:50%;border:1.5px solid rgba(255,255,255,.85);animation:onde 2.6s ease-out infinite}
+.point[aria-pressed="true"]::before{inset:11px;background:var(--encre);box-shadow:0 0 0 3px #fff}
+@keyframes onde{0%{transform:scale(.55);opacity:.9}100%{transform:scale(1.35);opacity:0}}
+.halo{position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(255,255,255,.3) 0,rgba(255,255,255,0) 70%);opacity:0;transition:opacity .3s}
+.halo.on{opacity:1}
+.feuille{position:fixed;left:0;right:0;bottom:0;z-index:4;max-height:58dvh;display:flex;flex-direction:column;border-radius:26px 26px 0 0;background:rgba(244,247,247,.78);backdrop-filter:blur(22px) saturate(1.2);-webkit-backdrop-filter:blur(22px) saturate(1.2);box-shadow:0 -18px 40px -24px rgba(10,20,20,.5),inset 0 1px 0 rgba(255,255,255,.9);padding:14px 18px max(16px,env(safe-area-inset-bottom));transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.feuille h1,.feuille h2{margin:0 0 8px;font:700 21px/1.15 var(--mono)}
+.feuille p{margin:0 0 8px;font-size:15px;line-height:1.45}
+.feuille .invite{font:600 12.5px/1.3 var(--mono);color:var(--encre2);margin-top:10px}
+.defile{overflow-y:auto;min-height:0;overscroll-behavior:contain;margin:0 -4px;padding:0 4px}
+.tete{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.fermer{flex:none;width:44px;height:44px;margin:-8px -8px 0 0;border:0;border-radius:50%;background:rgba(255,255,255,.6);font-size:17px;color:var(--encre);cursor:pointer}
+.niveau{border-top:1px solid rgba(22,32,31,.14)}
+.niveau>button{width:100%;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:10px;border:0;background:none;padding:0;font:700 13.5px/1.2 var(--mono);color:var(--encre);text-align:left;cursor:pointer}
+.niveau>button::after{content:"+";font-size:18px;font-weight:400;opacity:.6}
+.niveau.ouvert>button::after{content:"–"}
+.niveau .corps{display:none;padding:0 0 12px}
+.niveau.ouvert .corps{display:block}
+.niveau li{font-size:15px;line-height:1.45;margin:0 0 6px}
+.niveau ul,.niveau ol{margin:0;padding-left:20px}
+.produit{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.6);margin:0 0 8px}
+.produit b{display:block;font-size:15px}
+.produit span{display:block;font-size:13.5px;line-height:1.4;color:var(--encre2);margin-top:2px}
+.produit .prix{color:var(--encre);font-weight:600;margin-top:5px}
+.produit a{color:var(--encre)}
+.coupes{position:relative;height:118px;margin:4px 0 6px;perspective:640px;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.coupe{position:absolute;left:50%;top:0;width:86px;height:112px;margin-left:-43px;border:0;padding:0;border-radius:14px;overflow:hidden;background:#cfd6d6;cursor:pointer;transition:transform .34s cubic-bezier(.2,.8,.2,1),opacity .34s;box-shadow:0 12px 20px -14px rgba(10,20,20,.6)}
+.coupe img{width:100%;height:100%;object-fit:cover;object-position:50% 18%;pointer-events:none;-webkit-user-drag:none}
+.coupe[aria-pressed="true"]{box-shadow:0 0 0 2.5px var(--encre),0 12px 20px -14px rgba(10,20,20,.6)}
+.nomcoupe{font:700 15px/1.2 var(--mono);margin:6px 0 2px}
+.mention{position:fixed;left:10px;top:calc(max(12px,env(safe-area-inset-top)) + 50px);z-index:3;font:500 9.5px/1.3 var(--mono);color:#fff;opacity:.8;max-width:46%}
+@media (prefers-reduced-motion:reduce){.point::after{animation:none}.coupe,.feuille,.scene img.visage{transition:none}}
+</style>
+</head>
+<body>
+<div class="scene" id="scene"><img class="visage" id="v1" src="./coupes-demo/avant_face.webp" alt="Visage fictif, de face"><img class="visage dessous" id="v2" alt=""><div class="halo" id="halo"></div><div class="voile"></div></div>
+<header><span class="marque">AVIRSO</span><button class="bouton" id="synthese" type="button">Ma synthèse</button></header>
+<p class="mention">Images générées par un modèle · visage fictif</p>
+<section class="feuille" id="feuille" aria-live="polite"></section>
+<script>
+// Écran de base (référence du 30/11) : un visage, on touche une zone, une seule explication s'ouvre en poupées russes, puis la synthèse.
+const D = {"taille": [620, 717], "zones": {"cheveux": {"c": [[0.4726, 0.1536]], "r": 0.3}, "front": {"c": [[0.473, 0.2766]], "r": 0.17}, "regard": {"c": [[0.3746, 0.3722], [0.597, 0.3655]], "r": 0.13}, "peau": {"c": [[0.3612, 0.5094], [0.6164, 0.5062]], "r": 0.15}}, "resume": ["Ton visage est doux et équilibré : pommettes hautes, mâchoire arrondie, front haut.", "Tes cheveux brun foncé sont lisses, mais tirés en arrière tous les jours : c’est par eux qu’on commence.", "Ta peau claire porte des taches de rousseur : on en parlera pour le soleil et pour tes couleurs."], "contenu": {"cheveux": {"titre": "Tes cheveux", "vois": ["Tes cheveux sont lisses, de fibre moyenne, mi-longs.", "Ils sont brun foncé, d’une couleur uniforme aux reflets froids.", "Tu les portes plaqués en arrière et attachés bas, tous les jours."], "sens": ["Une coiffure tirée au même endroit chaque jour fatigue la racine, surtout sur les tempes et le haut du front.", "Plaqués en arrière, tes cheveux dégagent tout : ton front haut paraît encore plus haut."], "faire": ["Fais tourner les coupes : chacune s’affiche sur ton visage.", "Je te déconseille : le chignon serré au même endroit tous les jours : change de hauteur ou laisse-les détachés certains jours."], "routine": ["Lave en douceur", "Nourris les longueurs", "Attache sans tirer", "Protège la nuit"], "produits": [{"nom": "Shampooing doux", "pourquoi": "Tes racines sont tirées tous les jours : un lavage doux les ménage.", "prix": "7,27 €", "marque": "Ducray", "url": "https://www.parapharmacielafayette.com/fr/m/ducray/g/extra-doux.html", "vendeur": "Parapharmacie Lafayette", "releve": "28/11"}, {"nom": "Après-shampooing", "pourquoi": "Il démêle tes longueurs sans tirer avant de les attacher.", "prix": "11,65 €", "marque": "OGX", "url": "https://courses.monoprix.fr/products/ogx-apr%C3%A8s-shampooing-nourrissant-au-lait-de-coco-385ml/MPX_2687524", "vendeur": "Monoprix", "releve": "28/11"}]}, "front": {"titre": "Ton front et l’harmonie du visage", "vois": ["Ton visage est ovale, un peu plus long que large, avec des pommettes hautes.", "Ton front est haut, d’autant plus visible que tes cheveux sont tirés en arrière.", "Le nez et le bas de ton visage ont une hauteur proche.", "Tes deux côtés diffèrent très peu, comme sur tout visage."], "sens": ["Aucune proportion n’est « idéale » : les études montrent que les « trois tiers égaux » ne se vérifient sur aucun groupe de vrais visages.", "Ce qui change l’équilibre perçu, c’est ce que tu montres ou caches : la frange, le volume, la monture."], "faire": ["Carré long, raie sur le côté. La raie décalée casse la ligne droite de ton front dégagé, et la longueur sous la mâchoire accompagne ton ovale. C’est la coupe de l’étape suivante.", "Je te déconseille : juger tes proportions sur une photo prise tête penchée : l’angle change la hauteur apparente des étages."], "routine": ["Varie ta coiffure", "Apporte ta fiche au coiffeur", "Photographie-toi tête droite"], "produits": []}, "regard": {"titre": "Ton regard", "vois": ["Tes yeux sont en amande, le coin externe un peu relevé, d’un noisette entre brun doré et vert.", "Tes sourcils sont fournis, brun foncé, avec une arche douce, posés près de l’œil.", "Une légère ombre se voit sous l’œil : lumière ou début de cerne, à confirmer."], "sens": ["Des sourcils fournis et proches de l’œil donnent déjà beaucoup de présence au regard.", "L’ombre sous l’œil, si elle se confirme, se corrige très légèrement, sans masquer."], "faire": ["Sourcils brossés vers le haut. Un gel transparent ouvre le regard sans toucher à leur forme.", "Je te déconseille : épiler le dessus des sourcils : tu perdrais l’arche douce qui va bien à ton visage."], "routine": ["Brosse tes sourcils", "Corrige si besoin", "Démaquille doucement"], "produits": [{"nom": "Gel à sourcils transparent", "pourquoi": "Tes sourcils fournis se brossent vers le haut et ouvrent ton regard.", "prix": "dès 8,48 €", "marque": "Maybelline New York", "url": "https://www.idealo.fr/prix/5903701/maybelline-eye-brow-tattoo-gel-5g.html", "vendeur": "idealo", "releve": "28/11"}, {"nom": "Correcteur léger", "pourquoi": "Pour l’ombre légère sous l’œil, seulement si elle se confirme.", "prix": "6,75 €", "marque": "Maybelline New York", "url": "https://fr.primor.eu/fr_fr/maybelline-new-york-fit-me-correcteur-109745.html", "vendeur": "Primor", "releve": "28/11"}, {"nom": "Démaquillant doux", "pourquoi": "Le contour de tes yeux est fin : on démaquille sans frotter.", "prix": "8,79 €", "marque": "Bioderma", "url": "https://pharmacie-citypharma.fr/fr/bioderma-crealine-h2o-solution-micellaire-250-ml", "vendeur": "Pharmacie Citypharma", "releve": "28/11"}]}, "peau": {"titre": "Ta peau", "vois": ["Ta peau est claire, au grain fin et régulier.", "Des taches de rousseur parsèment le haut des joues et le nez.", "Un léger brillant apparaît sur le nez ; le reste du visage est mat.", "Tes pommettes ont une légère coloration : lumière ou teint, à confirmer."], "sens": ["Une peau claire marque vite au soleil, et les taches de rousseur foncent à chaque exposition.", "Des pores visibles sur le nez, c’est normal : c’est là que la peau produit le plus de sébum (son gras naturel).", "Le grain fin est un atout : une routine simple suffit pour le garder."], "faire": ["Protection solaire tous les matins. C’est le geste qui compte le plus pour une peau claire, même par temps gris.", "Je te déconseille : les gommages forts et répétés : ils irritent une peau fine et claire, et un pore ne se ferme pas."], "routine": ["Nettoie doucement", "Hydrate", "Protège"], "produits": [{"nom": "Nettoyant doux", "pourquoi": "Ta peau claire au grain fin supporte mal les savons qui tirent.", "prix": "dès 13,13 €", "marque": "La Roche-Posay", "url": "https://www.idealo.fr/prix/202994149/la-roche-posay-toleriane-double-cleanser-400ml.html", "vendeur": "idealo", "releve": "28/11"}, {"nom": "Crème aux céramides", "pourquoi": "Elle garde ton grain fin souple et confortable, matin et soir.", "prix": "dès 12,48 €", "marque": "CeraVe", "url": "https://www.idealo.fr/prix/6313629/cerave-moisturising-lotion-236-ml.html", "vendeur": "idealo", "releve": "28/11"}, {"nom": "Protection solaire SPF 50", "pourquoi": "Tes taches de rousseur foncent à chaque soleil : c’est ta priorité.", "prix": "13,59 €", "marque": "A-Derma", "url": "https://www.redcare-pharmacie.fr/beaute/F00010293/a-derma-protect-creme-spf-50.htm", "vendeur": "Redcare Pharmacie", "releve": "28/11"}]}}}, COUPES = [["avant", "Aujourd’hui", "Ton point de départ : cheveux attachés bas, front entièrement dégagé."], ["coupe-carre_long", "Carré long", "C’est celle que je te conseille. La raie de côté casse la ligne du front, la longueur suit ton ovale."], ["coupe-long_frange_rideau", "Long, frange rideau", "Tu gardes ta longueur. Les deux mèches couvrent les côtés du front."], ["coupe-carre_frange", "Carré avec frange", "La plus marquée. La frange raccourcit le front ; retouche toutes les trois à quatre semaines."], ["coupe-mi_long_degrade", "Mi-long dégradé", "Proche de ta longueur actuelle, avec du mouvement. Le front reste dégagé."], ["coupe-shag", "Shag", "Beaucoup de mouvement. Sur tes cheveux lisses, à coiffer chaque matin."], ["coupe-carre_plongeant", "Carré plongeant", "Il dessine la mâchoire. À porter avec une raie de côté."], ["coupe-carre_boucle", "Carré bouclé", "Le volume équilibre le front. Demande un fer ou une permanente."], ["coupe-pixie", "Pixie", "Tout le visage à découvert : tes pommettes le portent, mais le front n’est pas adouci."]];
+const scene = document.getElementById('scene'), feuille = document.getElementById('feuille'), halo = document.getElementById('halo'), v1 = document.getElementById('v1'), v2 = document.getElementById('v2');
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const NOMS = { cheveux: 'Cheveux', front: 'Front', regard: 'Regard', peau: 'Peau' };
+let zone = null, coupe = 0; const vues = new Set();
+/** Passage image (0 à 1) → pixels de l'écran, comme object-fit: cover avec object-position 50% 22%. */
+function cadre() { const W = scene.clientWidth, H = scene.clientHeight, [iw, ih] = D.taille, s = Math.max(W / iw, H / ih); return { s, iw, ih, ox: (W - iw * s) * 0.5, oy: (H - ih * s) * 0.22 }; }
+const points = [];
+for (const [z, def] of Object.entries(D.zones)) def.c.forEach((c, k) => { const b = document.createElement('button'); b.className = 'point'; b.type = 'button'; b.dataset.zone = z; b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', NOMS[z] + (def.c.length > 1 ? (k ? ', côté droit' : ', côté gauche') : '')); scene.appendChild(b); points.push([b, c, def]); b.addEventListener('click', () => ouvrir(z)); });
+function placer() { const c = cadre(); for (const [b, p] of points) { b.style.left = c.ox + p[0] * c.iw * c.s + 'px'; b.style.top = c.oy + p[1] * c.ih * c.s + 'px'; }
+  if (zone) { const def = D.zones[zone], xs = def.c.map(p => c.ox + p[0] * c.iw * c.s), ys = def.c.map(p => c.oy + p[1] * c.ih * c.s), r = def.r * c.ih * c.s * 0.62 + (Math.max(...xs) - Math.min(...xs)) / 2;
+    halo.style.width = halo.style.height = r * 2.4 + 'px'; halo.style.left = (Math.min(...xs) + Math.max(...xs)) / 2 - r * 1.2 + 'px'; halo.style.top = ys[0] - r * 1.2 + 'px'; } }
+/** Une zone ouverte : le visage se range dans la place qui reste au-dessus de l'explication, pour rester entier. */
+function ajuster() { scene.style.bottom = zone ? Math.max(0, feuille.offsetHeight - 26) + 'px' : '0'; placer(); }
+new ResizeObserver(ajuster).observe(feuille); addEventListener('resize', ajuster); placer();
+function montrerCoupe(k) { coupe = k; const src = './coupes-demo/' + COUPES[k][0] + '_face.webp', haut = v1.classList.contains('dessous') ? v1 : v2, bas = haut === v1 ? v2 : v1;
+  haut.onload = () => { haut.classList.remove('dessous'); bas.classList.add('dessous'); }; haut.src = src; haut.alt = 'Visage fictif, ' + COUPES[k][1].toLowerCase(); }
+function accueil() { zone = null; halo.classList.remove('on'); points.forEach(([b]) => b.setAttribute('aria-pressed', 'false'));
+  feuille.innerHTML = `<h1>Ton visagiste de poche.</h1>${D.resume.map(p => `<p>${esc(p)}</p>`).join('')}<p class="invite">Touche un point du visage pour comprendre.</p>`; }
+const niveau = (titre, corps, ouvert) => `<div class="niveau${ouvert ? ' ouvert' : ''}"><button type="button" aria-expanded="${!!ouvert}">${titre}</button><div class="corps">${corps}</div></div>`;
+const liste = l => l.length > 1 ? `<ul>${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : `<p>${esc(l[0] ?? '')}</p>`;
+function ouvrir(z) { zone = z; vues.add(z); const c = D.contenu[z]; points.forEach(([b]) => b.setAttribute('aria-pressed', String(b.dataset.zone === z))); halo.classList.add('on'); placer();
+  const coupes = z === 'cheveux' ? `<div class="coupes" id="coupes" role="group" aria-label="Coupes à essayer sur le visage">${COUPES.map((x, k) => `<button type="button" class="coupe" data-k="${k}" aria-pressed="${k === coupe}" aria-label="${esc(x[1])}"><img src="./coupes-demo/${x[0]}_face.webp" alt="" loading="lazy"></button>`).join('')}</div><p class="nomcoupe" id="nomcoupe"></p><p id="ditcoupe"></p>` : '';
+  feuille.innerHTML = `<div class="tete"><h2>${esc(c.titre)}</h2><button class="fermer" type="button" aria-label="Revenir au résumé">✕</button></div><div class="defile">
+    ${niveau('Ce que je vois', liste(c.vois), true)}${niveau('Ce que ça veut dire', liste(c.sens))}
+    ${niveau('Ce que tu peux faire', `<p>${esc(c.faire[0])}</p>${coupes}<p>${esc(c.faire[1])}</p>${c.routine.length ? `<ol>${c.routine.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}`)}
+    ${c.produits.length ? niveau('Avec quoi', c.produits.map(p => `<div class="produit"><b>${esc(p.nom)}</b><span>${esc(p.pourquoi)}</span><span class="prix">${esc(p.prix)} · ${esc(p.marque)}</span><span><a href="${esc(p.url)}" target="_blank" rel="noopener">${/idealo/i.test(p.vendeur) ? 'comparer les prix sur ' + esc(p.vendeur) : 'voir chez ' + esc(p.vendeur)}</a> · prix relevé le ${esc(p.releve)}, sans partenariat</span></div>`).join('')) : ''}</div>`;
+  if (z === 'cheveux') anneau(); }
+// poupées russes : ouvrir un niveau referme les autres ; la feuille reste courte
+feuille.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.classList.contains('fermer')) { accueil(); return; }
+  const n = b.parentElement; if (!n.classList.contains('niveau')) return; const etait = n.classList.contains('ouvert');
+  feuille.querySelectorAll('.niveau').forEach(x => { x.classList.remove('ouvert'); x.firstElementChild.setAttribute('aria-expanded', 'false'); });
+  if (!etait) { n.classList.add('ouvert'); b.setAttribute('aria-expanded', 'true'); n.scrollIntoView({ block: 'nearest' }); if (n.querySelector('#coupes')) anneau(); } });
+/** Carrousel des coupes : on fait tourner, la coupe du centre s'affiche sur le visage. */
+function anneau() { const rang = document.getElementById('coupes'); if (!rang || rang.dataset.pret) { if (rang) rang.__placer(coupe); return; } rang.dataset.pret = '1';
+  const T = [...rang.children], PAS = 34 * Math.PI / 180; let pos = coupe, d = null, ignorer = 0;
+  const placerA = (p, direct) => { pos = p; const R = Math.max(120, rang.clientWidth * 0.5); T.forEach((t, k) => { const e = k - p, a = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, e * PAS));
+    t.style.transition = direct ? 'none' : ''; t.style.transform = `translateX(${Math.sin(a) * R}px) translateZ(${(Math.cos(a) - 1) * R}px) rotateY(${a * 180 / Math.PI}deg)`; t.style.opacity = String(Math.max(0, 1 - Math.abs(e) * 0.27)); t.style.zIndex = String(20 - Math.round(Math.abs(e))); }); };
+  const choisir = k => { T.forEach((t, j) => t.setAttribute('aria-pressed', String(j === k))); placerA(k); montrerCoupe(k); document.getElementById('nomcoupe').textContent = COUPES[k][1]; document.getElementById('ditcoupe').textContent = COUPES[k][2]; };
+  rang.__placer = k => choisir(k);
+  rang.addEventListener('pointerdown', e => { d = { x: e.clientX, p: pos, bouge: false }; });
+  rang.addEventListener('pointermove', e => { if (!d) return; const dx = e.clientX - d.x; if (Math.abs(dx) < 8 && !d.bouge) return; d.bouge = true; placerA(Math.max(-0.3, Math.min(T.length - 0.7, d.p - dx / 78)), true); });
+  const fin = () => { if (!d) return; const b = d.bouge; d = null; if (!b) return; ignorer = performance.now() + 350; choisir(Math.max(0, Math.min(T.length - 1, Math.round(pos)))); };
+  rang.addEventListener('pointerup', fin); rang.addEventListener('pointercancel', fin); rang.addEventListener('dragstart', e => e.preventDefault());
+  rang.addEventListener('click', e => { if (e.isTrusted && performance.now() < ignorer) return; const t = e.target.closest('.coupe'); if (t) choisir(+t.dataset.k); });
+  choisir(coupe); }
+document.getElementById('synthese').addEventListener('click', () => { zone = null; halo.classList.remove('on'); points.forEach(([b]) => b.setAttribute('aria-pressed', 'false'));
+  const Z = Object.entries(D.contenu);
+  feuille.innerHTML = `<div class="tete"><h2>Ma synthèse</h2><button class="fermer" type="button" aria-label="Revenir au résumé">✕</button></div><div class="defile">
+    ${niveau('À montrer à ton coiffeur', `<p><b>${esc(COUPES[coupe ? coupe : 1][1])}</b>${coupe ? '' : ' (ma proposition : tu n’as pas encore choisi de coupe)'}</p><p>${esc(COUPES[coupe ? coupe : 1][2])}</p><p>${esc(D.contenu.cheveux.faire[1])}</p>`, true)}
+    ${Z.map(([k, c]) => niveau(NOMS[k], `<p>${esc(k === 'cheveux' ? c.vois[0] : c.faire[0])}</p>${c.routine.length ? `<ol>${c.routine.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}${c.produits.map(p => `<div class="produit"><b>${esc(p.nom)}</b><span class="prix">${esc(p.prix)} · ${esc(p.marque)}</span></div>`).join('')}`)).join('')}
+    <p class="invite">${vues.size} zone${vues.size > 1 ? 's' : ''} vue${vues.size > 1 ? 's' : ''} sur ${Z.length}.</p></div>`; });
+addEventListener('keydown', e => { if (e.key === 'Escape') accueil(); });
+accueil();
+</script>
+</body>
+</html>
