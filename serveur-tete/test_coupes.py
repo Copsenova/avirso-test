@@ -93,3 +93,17 @@ def test_la_coupe_garde_la_texture_naturelle():
 def test_une_coupe_qui_definit_sa_texture_n_est_pas_contredite():
     assert "natural hair texture" not in consigne("afro", None, "face")
     assert "natural hair texture" not in consigne("court_lisse", None, "face")
+
+
+def test_essai_firered_sans_accelerateur():
+    """30/11 : l'essai de coupe passe par FireRed sans accélérateur (l'accélérateur donnait des tresses perlées et des boucles brillantes)."""
+    from coupes import MODELE_ESSAI, reglages_essai
+    assert MODELE_ESSAI == "FireRedTeam/FireRed-Image-Edit-1.0"
+    r = reglages_essai()
+    assert r == {"num_inference_steps": 20}, "20 pas mesurés le 30/11 (10 s par image), sans guidage ni consigne négative"
+
+
+def test_descriptions_texturees_verifiees_en_image():
+    """Descriptions retenues après essai en image le 30/11 : les twists ne sortent plus en tresses, les tresses restent collées au crâne."""
+    assert "two strands wound around each other" in COUPES["twists"] and "8 cm" in COUPES["twists"]
+    assert "flat and tight against the scalp" in COUPES["tresses"] and "no hanging braids" in COUPES["tresses"]

@@ -29,6 +29,7 @@ MAX_PHOTOS, MAX_OCTETS = 5, 12 * 1024 * 1024
 AVEC_ANALYSE = os.environ.get("AVEC_ANALYSE") == "1"
 # TETE_ANCIENNE=1 au déploiement : l'ancienne « tête qui tourne » au lieu du portrait studio en relief (27/11)
 TETE_ANCIENNE = os.environ.get("TETE_ANCIENNE") == "1"
+ESSAI_ANCIEN = os.environ.get("ESSAI_ANCIEN", "0") == "1"      # 1 au déploiement : essai de coupe sur l'ancien modèle accéléré
 # Nom du secret Modal : « anthropic » par défaut ; SECRET_ANTHROPIC=<nom> au déploiement si le secret porte un autre nom.
 NOM_SECRET = os.environ.get("SECRET_ANTHROPIC", "anthropic")
 SECRETS = [modal.Secret.from_name(NOM_SECRET, required_keys=["ANTHROPIC_API_KEY"])] if AVEC_ANALYSE else []
@@ -48,7 +49,7 @@ image = (
         *[f"wget -q -P /LivePortrait/pw {POIDS}/{f}" for f in FICHIERS],
         f"wget -q -P /LivePortrait/pw {DECOUPE}",
     )
-    .env({"AVEC_ANALYSE": "1" if AVEC_ANALYSE else "0", "SECRET_ANTHROPIC": NOM_SECRET, "VERSION_SITE": "2026-11-27-portrait-relief", "TETE_ANCIENNE": "1" if TETE_ANCIENNE else "0"})
+    .env({"AVEC_ANALYSE": "1" if AVEC_ANALYSE else "0", "SECRET_ANTHROPIC": NOM_SECRET, "VERSION_SITE": "2026-11-27-portrait-relief", "TETE_ANCIENNE": "1" if TETE_ANCIENNE else "0", "ESSAI_ANCIEN": "1" if ESSAI_ANCIEN else "0"})
     .add_local_file("essai-generation/tete.py", "/LivePortrait/tete.py")
     .add_local_file("essai-generation/mise_en_scene.py", "/LivePortrait/mise_en_scene.py")
     .add_local_file("essai-generation/couleur.py", "/LivePortrait/couleur.py")
@@ -86,6 +87,7 @@ CONSIGNE_RELIEF = (
 # ---------------------------------------------------------------- essai de coupe par édition d'image (Qwen-Image-Edit-2511, Apache 2.0)
 # Les poids (plusieurs dizaines de Go) sont gardés dans un volume Modal, téléchargés une seule fois. Rien d'autre n'est gardé.
 MODELE_COUPE = "Qwen/Qwen-Image-Edit-2511"
+MODELE_ESSAI = "FireRedTeam/FireRed-Image-Edit-1.0"      # essai de coupe depuis le 30/11 (coupes.MODELE_ESSAI) ; ESSAI_ANCIEN=1 au déploiement : ancien modèle accéléré
 LORA_RAPIDE, FICHIER_RAPIDE = "lightx2v/Qwen-Image-Edit-2511-Lightning", "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors"
 poids = modal.Volume.from_name("avirso-poids", create_if_missing=True)
 image_coupe = (
@@ -105,6 +107,7 @@ def precharger_coupe() -> str:
     from huggingface_hub import snapshot_download
     chemin = snapshot_download(MODELE_COUPE)
     snapshot_download(LORA_RAPIDE, allow_patterns=[FICHIER_RAPIDE])
+    snapshot_download(MODELE_ESSAI)
     poids.commit()
     return chemin
 
@@ -115,19 +118,22 @@ class Retoucheur:
     def charger(self):
         import torch
         from diffusers import QwenImageEditPlusPipeline
-        self.pipe = QwenImageEditPlusPipeline.from_pretrained(MODELE_COUPE, torch_dtype=torch.bfloat16).to("cuda")
+        # 30/11 : FireRed sans accélérateur (même famille de pipeline) ; COUPE_RAPIDE=1 remet l'ancien modèle accéléré
+        self.rapide = os.environ.get("COUPE_RAPIDE", "0") == "1"
+        self.pipe = QwenImageEditPlusPipeline.from_pretrained(MODELE_COUPE if self.rapide else MODELE_ESSAI, torch_dtype=torch.bfloat16).to("cuda")
         self.pipe.set_progress_bar_config(disable=True)
-        # version accélérée (Lightning, Apache 2.0) : 4 à 8 pas au lieu de 40, sans guidage
-        self.rapide = os.environ.get("COUPE_RAPIDE", "1") == "1"
         if self.rapide:
             self.pipe.load_lora_weights(LORA_RAPIDE, weight_name=FICHIER_RAPIDE)
 
     def _editer(self, images, texte: str):
         import torch
-        pas = int(os.environ.get("PAS_COUPE", "8" if self.rapide else "40"))
-        sortie = self.pipe(image=images, prompt=texte, negative_prompt=" ", true_cfg_scale=1.0 if self.rapide else 4.0, guidance_scale=1.0,
-                           num_inference_steps=pas, generator=torch.manual_seed(0))
-        return sortie.images[0]
+        import sys
+        if self.rapide:
+            return self.pipe(image=images, prompt=texte, negative_prompt=" ", true_cfg_scale=1.0, guidance_scale=1.0,
+                             num_inference_steps=int(os.environ.get("PAS_COUPE", "8")), generator=torch.manual_seed(0)).images[0]
+        sys.path.insert(0, "/root")
+        from coupes import reglages_essai
+        return self.pipe(image=images, prompt=texte, generator=torch.manual_seed(0), **reglages_essai()).images[0]
 
     @modal.method()
     def retoucher(self, photos: list[bytes], coupe: str | None = None, couleur: str | None = None, barbe: str | None = None,
@@ -309,7 +315,7 @@ def site():
 
     @web.post("/reveil-coupes")
     async def reveil_coupes():
-        await PortraitRelief().retoucher.spawn.aio([], None)      # le modèle de coupe (GPU coûteux) ne démarre que si la personne ouvre l'essai de style
+        await (PortraitRelief() if ESSAI_ANCIEN else Retoucheur()).retoucher.spawn.aio([], None)      # le modèle de coupe (GPU coûteux) ne démarre que si la personne ouvre l'essai de style
         return {"ok": True}
 
     @web.post("/taches")
@@ -376,7 +382,7 @@ def site():
             if len(c) > MAX_OCTETS:
                 raise HTTPException(413, "photo trop lourde (12 Mo au plus)")
             contenus.append(c)
-        appel = await PortraitRelief().retoucher.spawn.aio(contenus, coupe, teinte, barbe, texture_barbe, couleur_barbe, lunettes, glabre == "1")      # serveur rapide (instantané)
+        appel = await (PortraitRelief() if ESSAI_ANCIEN else Retoucheur()).retoucher.spawn.aio(contenus, coupe, teinte, barbe, texture_barbe, couleur_barbe, lunettes, glabre == "1")      # serveur rapide (instantané)
         return {"id": appel.object_id}
 
     @web.get("/coupes/{ident}")

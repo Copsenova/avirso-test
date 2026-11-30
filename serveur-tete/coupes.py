@@ -19,6 +19,17 @@ LUNETTES: dict[str, str] = {
     "browline": "browline (bold upper rim, thin lower rim)", "cat-eye": "cat-eye", "wayfarer": "wayfarer-style", "geometrique": "geometric hexagonal",
 }
 
+# Essai de coupe (30/11) : FireRed-Image-Edit 1.0 (Apache 2.0), SANS accélérateur. Comparé en image sur de vraies photos :
+# l'accélérateur Lightning donnait des tresses « perlées » et des boucles brillantes ; 12, 20 et 28 pas donnent le même rendu, 20 est retenu (10 s sur H100).
+MODELE_ESSAI = "FireRedTeam/FireRed-Image-Edit-1.0"
+PAS_ESSAI = 20
+
+
+def reglages_essai() -> dict:
+    """Réglages du modèle pour un essai : pas de consigne négative ni de guidage (ils doublent le calcul sans gain mesuré)."""
+    return {"num_inference_steps": PAS_ESSAI}
+
+
 GARDE = ("keep the face, skin, eyebrows, lighting and background unchanged; "
          "same person, same expression, photorealistic, natural texture")
 
