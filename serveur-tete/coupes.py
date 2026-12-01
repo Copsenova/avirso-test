@@ -27,6 +27,15 @@ PAS_ESSAI = 20
 COTE_ESSAI = 1360
 
 
+PIXELS_SORTIE = 1_600_000
+
+
+def dimensions_sortie(w: int, h: int) -> tuple[int, int]:
+    """Taille demandée au modèle : ~1,6 Mpx au format de la photo, en multiples de 32 (sans elle, il rend ~1 Mpx)."""
+    k = (PIXELS_SORTIE / (w * h)) ** 0.5
+    return max(32, round(w * k / 32) * 32), max(32, round(h * k / 32) * 32)
+
+
 def reglages_essai() -> dict:
     """Réglages du modèle pour un essai : pas de consigne négative ni de guidage (ils doublent le calcul sans gain mesuré)."""
     return {"num_inference_steps": PAS_ESSAI}

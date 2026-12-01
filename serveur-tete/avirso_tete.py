@@ -134,8 +134,9 @@ class Retoucheur:
             return self.pipe(image=images, prompt=texte, negative_prompt=" ", true_cfg_scale=1.0, guidance_scale=1.0,
                              num_inference_steps=int(os.environ.get("PAS_COUPE", "8")), generator=torch.manual_seed(0)).images[0]
         sys.path.insert(0, "/root")
-        from coupes import reglages_essai
-        return self.pipe(image=images, prompt=texte, generator=torch.manual_seed(0), **reglages_essai()).images[0]
+        from coupes import reglages_essai, dimensions_sortie
+        w, h = dimensions_sortie(*images[0].size)
+        return self.pipe(image=images, prompt=texte, generator=torch.manual_seed(0), width=w, height=h, **reglages_essai()).images[0]
 
     @modal.method()
     def retoucher(self, photos: list[bytes], coupe: str | None = None, couleur: str | None = None, barbe: str | None = None,

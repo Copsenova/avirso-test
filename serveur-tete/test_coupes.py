@@ -181,3 +181,10 @@ def test_essai_en_plus_grande_definition():
     # 1/12 soir : l'image du visage se zoome sur le téléphone ; 1024 px ne suffisaient pas (rendu flou au zoom)
     from coupes import COTE_ESSAI
     assert COTE_ESSAI == 1360
+
+
+def test_dimensions_de_sortie_plus_grandes():
+    # 1/12 soir : le modèle rendait ~1 Mpx (896 x 1184) quelle que soit l'entrée ; on lui demande ~1,6 Mpx au même format, en multiples de 32
+    from coupes import dimensions_sortie
+    w, h = dimensions_sortie(1020, 1360)
+    assert w % 32 == 0 and h % 32 == 0 and 1_450_000 <= w * h <= 1_750_000 and abs(w / h - 0.75) < 0.03
