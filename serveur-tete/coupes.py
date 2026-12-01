@@ -88,12 +88,8 @@ def valider_demande(coupe: str | None, couleur: str | None) -> tuple[str | None,
 # Une seule retouche de la photo de face : lumière, vêtement et fond. Le visage, les cheveux, la pose et le cadrage restent ceux de la photo,
 # pour que les repères posés sur la photo d'origine (zones, contours) restent justes. Le fond est uni : le détourage se fait dans le téléphone.
 def consigne_portrait() -> str:
-    return ("Relight this photo as a high-end editorial studio portrait: soft large key light from the upper left, gentle fill light, "
-            "subtle rim light on the hair and shoulders, clean natural skin tones, sharp focus, shot on an 85mm lens. "
-            "Replace the background with a plain uniform light grey seamless studio backdrop. Replace the clothing with a plain dark crew-neck top. "
-            "Same person, same face, same facial structure, eyes, eyebrows, nose, lips, skin tone and skin marks; do not beautify, do not smooth the skin, "
-            "do not change the features or the age. Same hair, same hairline, same hair length and texture, same facial hair. "
-            "Same expression, same head position, same pose, same framing and same scale as the original photo. Photorealistic, natural skin texture.")
+    # consigne « v2 » retenue le 1/12 sur une vraie photo : repères du visage déplacés de 1,6 % de la largeur du visage en moyenne (3,3 % au plus)
+    return ("Change only the lighting, the background and the clothing of this photo. Lighting: high-end editorial studio portrait, soft large key light from the upper left, gentle fill, subtle rim light on the hair and shoulders. Background: plain uniform light grey seamless studio backdrop. Clothing: plain dark crew-neck top. Everything else stays exactly as in the photo: same person, same face shape and width, same eyes, eyebrows, nose, lips, same skin tone and complexion (do not lighten or darken the skin), same freckles and skin marks, same pores, same hair shape, hairline, length and texture, same facial hair, same expression. Do not beautify, do not smooth, do not slim the face. Same camera distance, same head size in the frame, same head position, same pose, same framing as the original photo. Photorealistic.")
 
 
 def portrait(editer, photos: list, texte: str | None = None) -> dict:
