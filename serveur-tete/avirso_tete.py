@@ -169,7 +169,8 @@ def _retoucher(editer, photos: list[bytes], coupe, couleur, barbe, texture_barbe
             except Exception:
                 pass
             im = ImageOps.exif_transpose(Image.open(io.BytesIO(b))).convert("RGB")
-            im.thumbnail((1024, 1024))
+            from coupes import COTE_ESSAI
+            im.thumbnail((COTE_ESSAI, COTE_ESSAI))
             return im
         def webp(im):
             f = io.BytesIO(); im.save(f, "WEBP", quality=92); return base64.b64encode(f.getvalue()).decode()

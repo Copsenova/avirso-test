@@ -140,7 +140,7 @@ def test_portrait_retouche_la_face_seule():
         vus.append((images, texte)); return images[0]
     r = portrait(editer, [b.getvalue(), b.getvalue()])
     assert r["ok"] and len(vus) == 1 and len(vus[0][0]) == 1 and vus[0][1] == consigne_portrait()
-    assert max(vus[0][0][0].size) == 1024
+    assert max(vus[0][0][0].size) == 1360      # 1/12 soir : COTE_ESSAI
     assert Image.open(io.BytesIO(base64.b64decode(r["face"]))).format == "WEBP" and "secondes" in r
     portrait(editer, [b.getvalue()], "autre consigne d'essai")      # essais de réglage : la consigne peut être fournie
     assert vus[-1][1] == "autre consigne d'essai"
@@ -175,3 +175,9 @@ def test_studio_avec_barbe_et_lunettes_nomme_chaque_changement():
     t = consigne(None, None, "face", barbe=next(iter(BARBES)), lunettes=next(iter(__import__("coupes").LUNETTES)), studio=True)
     assert t.startswith("Change only the facial hair, the glasses, the lighting, the background and the clothing of this photo. Facial hair: ")
     assert "Glasses: " in t and "keep the hair unchanged" in t
+
+
+def test_essai_en_plus_grande_definition():
+    # 1/12 soir : l'image du visage se zoome sur le téléphone ; 1024 px ne suffisaient pas (rendu flou au zoom)
+    from coupes import COTE_ESSAI
+    assert COTE_ESSAI == 1360

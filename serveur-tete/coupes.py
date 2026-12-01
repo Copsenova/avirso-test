@@ -23,6 +23,8 @@ LUNETTES: dict[str, str] = {
 # l'accélérateur Lightning donnait des tresses « perlées » et des boucles brillantes ; 12, 20 et 28 pas donnent le même rendu, 20 est retenu (10 s sur H100).
 MODELE_ESSAI = "FireRedTeam/FireRed-Image-Edit-1.0"
 PAS_ESSAI = 20
+# côté le plus long de la photo retouchée (1/12 soir) : 1360 px au lieu de 1024, pour garder du détail quand l'écran zoome sur une zone
+COTE_ESSAI = 1360
 
 
 def reglages_essai() -> dict:
@@ -123,7 +125,7 @@ def portrait(editer, photos: list, texte: str | None = None) -> dict:
         except Exception:
             pass
         im = ImageOps.exif_transpose(Image.open(io.BytesIO(photos[0]))).convert("RGB")
-        im.thumbnail((1024, 1024))
+        im.thumbnail((COTE_ESSAI, COTE_ESSAI))
         sortie = editer([im], texte or consigne_portrait())
         f = io.BytesIO(); sortie.save(f, "WEBP", quality=92)
         return {"ok": True, "face": base64.b64encode(f.getvalue()).decode(), "largeur": sortie.size[0], "hauteur": sortie.size[1], "secondes": round(time.time() - t0, 1)}
