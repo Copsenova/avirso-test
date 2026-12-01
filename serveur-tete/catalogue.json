@@ -209,7 +209,7 @@
     "crepu",
     "boucle"
    ],
-   "description": "a fade with short sponge twists on top"
+   "description": "a high skin fade: the sides and the back are shaved very short, blending from bare skin above the ears to short hair; on top, about forty small sponge twists of afro-textured hair, each a little coiled rope about 4 cm tall, clearly separate from each other, so the top looks textured and twisted while the sides are smooth."
   },
   {
    "id": "degrade_boucles",
@@ -573,7 +573,7 @@
     "crepu",
     "boucle"
    ],
-   "description": "a single afro puff: coily hair gathered into a round puff on top of the head"
+   "description": "a single afro puff: the afro-textured hair is brushed up from all sides and gathered with a thin band into one large round fluffy puff on top of the head, the hair around the temples and the nape smooth and pulled up."
   },
   {
    "id": "afro_puffs",
@@ -649,7 +649,7 @@
     "crepu",
     "boucle"
    ],
-   "description": "finger coils: small defined spiral coils all over"
+   "description": "finger coils: short afro-textured hair about 5 cm long formed into many small, glossy, well-defined spiral coils all over the head, each coil separate."
   },
   {
    "id": "bantu_knots",
@@ -660,7 +660,7 @@
     "crepu",
     "boucle"
    ],
-   "description": "Bantu knots: small coiled knots in neat sections across the scalp"
+   "description": "Bantu knots: the afro-textured hair is divided into about twelve square sections with clean visible parts on the scalp, and each section is twisted and wound into a small tight round knot, like a little bun sitting on the scalp; the knots cover the whole head."
   },
   {
    "id": "afro_hawk",
@@ -714,7 +714,7 @@
     "crepu",
     "boucle"
    ],
-   "description": "short two-strand twists about 8 cm long covering the whole head: dozens of small rope-like twists of afro-textured hair, each made of two strands wound around each other, falling over the forehead and the ears"
+   "description": "short two-strand twists about 6 cm long: many small twists of afro-textured hair standing up and falling slightly over the forehead, each twist clearly made of two strands wound around each other like a two-ply rope, slightly fuzzy, ends at eyebrow level; not dreadlocks, not long hair; the ears stay visible."
   },
   {
    "id": "twists_courts",
@@ -725,7 +725,7 @@
     "crepu",
     "boucle"
    ],
-   "description": "short two-strand twists all over the head"
+   "description": "short two-strand twists about 6 cm long: many small twists of afro-textured hair standing up and falling slightly over the forehead, each twist clearly made of two strands wound around each other like a two-ply rope, slightly fuzzy, ends at eyebrow level; not dreadlocks, not long hair; the ears stay visible."
   },
   {
    "id": "senegalese_twists",
@@ -1754,7 +1754,7 @@
     "boucle",
     "ondule"
    ],
-   "description": "cornrows braided straight back from the hairline and gathered into a neat bun at the crown"
+   "description": "cornrows: tight flat braids of afro-textured hair running straight back from the hairline across the scalp in neat parallel rows, with the scalp visible between the rows, all gathered at the crown into a small round bun of braids."
   },
   {
    "id": "vanilles_mi_longues",
@@ -1765,7 +1765,7 @@
     "crepu",
     "boucle"
    ],
-   "description": "medium-length two-strand twists of afro-textured hair, about 15 cm, falling around the face and over the forehead"
+   "description": "two-strand twists (rope twists) about 15 cm long reaching the jaw line: thin twists of afro-textured hair, each one clearly showing two strands spiralling around each other, with neat square parts visible on the scalp; thinner and more defined than dreadlocks, not dreadlocks."
   },
   {
    "id": "degrade_haut_coils",
@@ -1785,7 +1785,7 @@
    "textures": [
     "crepu"
    ],
-   "description": "a low taper fade at the temples and nape with short tightly coiled afro hair on top, natural rounded shape"
+   "description": "a low taper fade: the hair is tapered short only at the temples and at the nape, and the rest is short dense tightly coiled afro-textured hair about 4 cm long with a natural rounded shape and a clean sharp hairline."
   },
   {
    "id": "mullet_coils",
