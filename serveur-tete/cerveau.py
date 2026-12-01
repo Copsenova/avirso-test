@@ -62,6 +62,9 @@ def profil(description, reponses=None) -> dict:
     tout = " ".join(str(v) for v in [*ch.values(), *ba.values(), *pe.values()]).lower()
     return {"texture": TEXTURES.get(_txt(ch.get("texture"))), "type_boucle": _txt(ch.get("type_boucle")),
             "barbe": _txt(ba.get("presence")) in ("naissante", "courte", "moyenne", "longue"),
+            # 1/12 soir : trous dans la barbe et cheveux dégarnis, d'après ce que l'analyste a vu (jamais deviné)
+            "barbe_clairsemee": bool(re.search(r"clairsem|trou|épars|epars|irréguli|irreguli|peu dense|zones? sans poils", _txt(ba.get("densite")))),
+            "degarni": bool(re.search(r"recul|dégarn|degarn|golfe|calvitie|clairsem|tonsure", _txt(ch.get("ligne_frontale")) + " " + _txt(ch.get("dessus")))),
             "blancs": _txt(ba.get("poils_blancs")) == "oui" or bool(re.search(r"gris|blanc|poivre", _txt(ch.get("couleur")))),
             "carnation": _txt(pe.get("carnation")), "sous_ton": _txt(pe.get("sous_ton")),
             "rousseur": _txt(pe.get("taches_de_rousseur")) not in ("", "aucune", "indéterminé"),
@@ -122,6 +125,18 @@ def fiches_pour(cid: str, p: dict, catalogue: list, sujets: dict) -> list:
              "niveau": f.get("niveau", ""), "source": f.get("source", "")} for f in L[:MAX_FICHES]]
 
 
+# barbes qui demandent une pousse pleine et régulière (joues comprises) : pas proposées sur une barbe clairsemée
+BARBES_PLEINES = {"barbe_moyenne", "barbe_longue", "barbe_garibaldi", "barbe_ducktail", "barbe_verdi", "barbe_viking", "barbe_bandholz",
+                  "barbe_boxed", "barbe_tressee", "collier", "collier_fin", "moustache_walrus", "favoris"}
+# coupes qui demandent du volume et de la densité sur le dessus ou dégagent un front reculé
+VOLUME_DESSUS = re.compile(r"pompadour|quiff|high top|slick|flat top|tall|big volume|voluminous|xxl", re.I)
+
+
+def barbes_pour(cat: dict, p: dict) -> list:
+    """Barbes possibles : sur une barbe clairsemée, aucune qui demande une pousse pleine."""
+    return [b for b in cat.get("barbes", []) if not (p.get("barbe_clairsemee") and b["id"] in BARBES_PLEINES)]
+
+
 def coupes_pour(cat: dict, p: dict) -> list:
     """Coupes compatibles avec la texture ; sur cheveux bouclés ou crépus, aucune coupe qui demande un lissage, sauf si la personne dit en faire."""
     lisse_assume = bool({"lissage", "defrisage"} & set(p["chimique"])) or bool(re.search(r"liss|défris|defris", p["texte_reponses"]))
@@ -132,6 +147,8 @@ def coupes_pour(cat: dict, p: dict) -> list:
         if p["texture"] in ("crepu", "boucle") and LISSAGE.search(c.get("description", "")) and not lisse_assume:
             continue
         if p["texture"] == "crepu" and BOUCLES_LACHES.search(c.get("description", "")) and not COILS.search(c.get("description", "")):
+            continue
+        if p.get("degarni") and VOLUME_DESSUS.search(c.get("id", "") + " " + c.get("description", "")):
             continue
         out.append(c)
     return out
@@ -155,7 +172,9 @@ def fiche_valide(fiche_id, autorises: dict) -> bool:
 
 # ------------------------------------------------------------------ réponses aux questions posées pendant la lecture
 FERME = {"peau": {"boutons", "normale_seche", "sensible", "inconnu"}, "peau_type": {"grasse", "seche", "mixte", "normale", "ne_sais_pas"},
-         "sport": {"souvent", "parfois", "jamais"}, "naturel": {"oui", "non"}, "chaleur": {"souvent", "parfois", "jamais"}, "rasage": {"boutons", "sans", "pas"}}
+         "sport": {"souvent", "parfois", "jamais"}, "naturel": {"oui", "non"}, "chaleur": {"souvent", "parfois", "jamais"}, "rasage": {"boutons", "sans", "pas"},
+         # 1/12 soir : son style au quotidien, le temps qu'elle accepte le matin, le démêlage (casse, nœuds)
+         "style": {"sobre", "soigne", "decontracte", "affirme"}, "temps": {"peu", "moyen", "beaucoup"}, "demelage": {"facile", "noeuds", "casse", "sans_objet"}}
 
 
 def filtrer_reponses(d) -> dict:

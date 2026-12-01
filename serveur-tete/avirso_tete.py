@@ -293,7 +293,7 @@ def filtrer_reponses(d) -> dict:
     return f(d)
 
 
-def attente_reponses(jeton: str, limite: float = 25.0):
+def attente_reponses(jeton: str, limite: float = 35.0):      # 1/12 soir : dix cartes de questions
     """Renvoie une fonction qui attend les réponses de ce jeton (au plus `limite` secondes), puis les efface."""
     import time
     def attendre():

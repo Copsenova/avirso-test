@@ -37,8 +37,8 @@ Règles :
 - La teinte Monk et la couleur des yeux sont des estimations sur photo : la lumière les fausse, dis-le dans « limites » si l'éclairage est coloré ou faible.
 - Réponds uniquement par un objet JSON valide, sans texte autour, de cette forme :
 {
- "cheveux": {"texture": "raides|ondulés|bouclés|crépus|indéterminé", "type_boucle": "1A à 4C, ou indéterminé", "longueur": "très courts|courts|mi-longs|longs|indéterminé", "coupe": "description courte", "couleur": "description courte", "remarques": "description courte", "ligne_frontale": "forme et netteté de la ligne des cheveux sur le front et les tempes, telle qu'on la voit, ou indéterminé", "dessus": "ce qui se voit du dessus de la tête sur la photo tête baissée (densité visible, épis, raie), ou indéterminé"},
- "barbe": {"presence": "aucune|naissante|courte|moyenne|longue|indéterminé", "description": "forme, densité, contours", "poils_blancs": "oui|non|indéterminé", "sous_menton": "ce qui se voit sous le menton et sur le cou sur la photo menton levé (poils, contour, zones sans poils), ou indéterminé"},
+ "cheveux": {"texture": "raides|ondulés|bouclés|crépus|indéterminé", "type_boucle": "1A à 4C, ou indéterminé", "longueur": "très courts|courts|mi-longs|longs|indéterminé", "coupe": "description courte", "couleur": "description courte", "remarques": "description courte", "ligne_frontale": "forme et netteté de la ligne des cheveux sur le front et les tempes, telle qu'on la voit (ex. droite et nette, golfes marqués, ligne reculée), ou indéterminé", "dessus": "ce qui se voit du dessus de la tête sur la photo tête baissée (densité visible : dense ou clairsemé, épis, raie), ou indéterminé"},
+ "barbe": {"presence": "aucune|naissante|courte|moyenne|longue|indéterminé", "description": "forme, densité, contours", "densite": "pleine|clairsemée (préciser où : joues, moustache, menton)|trous visibles|indéterminé", "poils_blancs": "oui|non|indéterminé", "sous_menton": "ce qui se voit sous le menton et sur le cou sur la photo menton levé (poils, contour, zones sans poils), ou indéterminé"},
  "peau": {"carnation": "très claire|claire|moyenne|mate|foncée|très foncée|indéterminé", "teinte_monk": "nombre de 1 (la plus claire) à 10 (la plus foncée) sur l'échelle Monk, estimé sur les photos, ou indéterminé", "sous_ton": "chaud|froid|neutre|olive|indéterminé", "taches_de_rousseur": "aucune|quelques-unes|nombreuses|indéterminé", "rougeurs": "aucune|légères|marquées|indéterminé (la lumière et la chaleur peuvent en créer)", "aspect_visible": "brillance, sécheresse ou taches visibles sur les photos, ou indéterminé", "grain": "pores visibles ou peu visibles et où (nez, joues, front), texture lisse ou irrégulière, ou indéterminé"},
  "yeux": {"couleur": "marron foncé|marron|noisette|vert|gris|bleu|indéterminé", "cils": "courts|moyens|longs, droits ou recourbés, ou indéterminé", "forme": "en amande|ronds|tombants|paupière tombante|sans pli (monolid)|enfoncés|indéterminé"},
  "sourcils": "forme et densité",
@@ -122,7 +122,7 @@ def _obj(props: dict) -> dict:
 S = {"type": "string"}
 SCHEMA_ANALYSTE = _obj({
     "cheveux": _obj({"texture": S, "type_boucle": S, "longueur": S, "coupe": S, "couleur": S, "remarques": S, "ligne_frontale": S, "dessus": S}),
-    "barbe": _obj({"presence": S, "description": S, "poils_blancs": S, "sous_menton": S}),
+    "barbe": _obj({"presence": S, "description": S, "densite": S, "poils_blancs": S, "sous_menton": S}),
     "peau": _obj({"carnation": S, "teinte_monk": S, "sous_ton": S, "taches_de_rousseur": S, "rougeurs": S, "aspect_visible": S, "grain": S}),
     "yeux": _obj({"couleur": S, "cils": S, "forme": S}),
     "sourcils": S,
@@ -306,7 +306,7 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
                                 1500, chapitres.SCHEMA_OUVERTURE, "ouverture", jetons)
             if guide_seul:      # trame (1/12) : le code cherche dans la bibliothèque ce qui vaut pour cette personne ; le rédacteur ne reçoit que ça
                 pr = cerveau.profil(description, reponses)
-                listes_t = visagiste.listes_pour_le_modele({**styles, "coupes": cerveau.coupes_pour(styles, pr)})
+                listes_t = visagiste.listes_pour_le_modele({**styles, "coupes": cerveau.coupes_pour(styles, pr), "barbes": cerveau.barbes_pour(styles, pr)})
                 entrees = {}
                 for c in a_rediger:
                     fiches = cerveau.fiches_pour(c, pr, catalogue, chapitres.SUJETS)
@@ -314,7 +314,7 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
                     nom = chapitres.LISTE_DU_CHAPITRE.get(c)
                     entrees[c] = {"description": description, "reponses": reponses or {}, "catalogue": fiches, **({"listes": {nom: listes_t[nom]}} if nom in listes_t else {})}
                 f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(entrees[c], CONSIGNE_CHAPITRE_SEUL.format(c=c)),
-                                         5000, chapitres.schema_chapitre_trame(styles), f"chapitre {c}", jetons) for c in a_rediger}
+                                         8000 if c in ("cheveux", "barbe") else 5000, chapitres.schema_chapitre_trame(styles), f"chapitre {c}", jetons) for c in a_rediger}      # cheveux et barbe : une lecture par coupe
             else:
                 f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(chapitres.entree_du_chapitre({**entree, "atlas": entree_atlas}, c), CONSIGNE_CHAPITRE_SEUL.format(c=c)),
                                          4000, chapitres.schema_chapitre(styles), f"chapitre {c}", jetons) for c in a_rediger}
@@ -339,7 +339,8 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
         ch = description.get("cheveux")
         if brut is not None:
             conseil["visagiste"] = visagiste.nettoyer_visagiste(brut.get("visagiste"), styles, {f["id"] for f in catalogue}, ch.get("texture", "") if isinstance(ch, dict) else "")
-        permises = {c["id"] for c in cerveau.coupes_pour(styles, cerveau.profil(description, reponses))} if guide_seul else None
+        _p = cerveau.profil(description, reponses)
+        permises = ({c["id"] for c in cerveau.coupes_pour(styles, _p)} | {b["id"] for b in cerveau.barbes_pour(styles, _p)}) if guide_seul else None
         conseil["guide"] = chapitres.nettoyer_guide(brut_guide, styles, description, reponses, echecs, autorises if guide_seul else None, permises)
         if guide_seul:
             conseil["cerveau"] = {c: sorted(a) for c, a in autorises.items()}      # fiches envoyées à chaque chapitre (traçabilité)

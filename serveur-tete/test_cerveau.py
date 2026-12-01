@@ -149,3 +149,50 @@ def test_reponses_ouvrent_les_bonnes_fiches():
     assert {"Actifs anti-acné", "Peau grasse"} <= sujets and "Sport et peau" not in sujets
     p2 = cerveau.profil(desc(), {"sport": "souvent"})
     assert "Sport et cheveux" in {f["sujet"] for f in cerveau.fiches_pour("cheveux", p2, SAVOIR, chapitres.SUJETS)}
+
+
+def test_chaque_coupe_porte_sa_lecture_de_visagiste():
+    # 1/12 soir (Cyrille) : en changeant de coupe, le texte change : ce qui marche sur ton visage, ce qui marche moins, l'allure, l'entretien
+    fid = next(f["id"] for f in SAVOIR if f["sujet"] == "Cheveux crépus")
+    ch = _chap_trame(fid)
+    ch["premier"].update(marche="Le volume rond équilibre ton visage long.", limite="Il cache un peu ta mâchoire.", allure="Naturel et assumé.", entretien="Hydrate tous les deux jours.")
+    ch["autres"] = [{"id": "locks", "pourquoi": "Du caractère.", "fiche": fid, "marche": "Les locks encadrent ton visage.", "limite": "Elles allongent un peu le visage.", "allure": "Du caractère.", "entretien": "Resserrer les racines toutes les 6 semaines."}]
+    b = {"ouverture": ["x"], "chapitres": [{**ch, "chapitre": "cheveux"}]}
+    c = chapitres.nettoyer_guide(b, CAT, desc("crépus"), {}, autorises={"cheveux": _aut(fid)}, permises=None)["chapitres"][0]
+    p = c["conseils"]["premier"]
+    assert p["marche"].startswith("Le volume rond") and p["limite"] and p["allure"] and p["entretien"]
+    a = [x for x in c.get("autres", []) if x["id"] == "locks"]
+    assert a and a[0]["limite"] == "Elles allongent un peu le visage."
+    s = chapitres.schema_chapitre_trame(CAT)["properties"]["chapitre"]["properties"]
+    assert {"marche", "limite", "allure", "entretien"} <= set(s["premier"]["properties"]) and {"marche", "limite"} <= set(s["autres"]["items"]["properties"])
+    assert "ce qui marche moins" in chapitres.CONSIGNE_TRAME
+
+
+def test_barbe_clairsemee_pas_de_barbe_pleine():
+    # 1/12 soir : « s'il y a des trous dans la barbe », on ne propose pas une barbe qui demande une pousse pleine
+    d = desc(); d["barbe"]["densite"] = "clairsemée sur les joues, trous visibles"
+    ids = {b["id"] for b in cerveau.barbes_pour(CAT, cerveau.profil(d))}
+    assert not ids & {"barbe_longue", "barbe_garibaldi", "barbe_viking", "barbe_boxed", "collier"}
+    assert {"trois_jours", "bouc", "bouc_moustache", "moustache"} <= ids
+    d["barbe"]["densite"] = "pleine"
+    assert "barbe_longue" in {b["id"] for b in cerveau.barbes_pour(CAT, cerveau.profil(d))}
+
+
+def test_cheveux_degarnis_pas_de_coupe_qui_demande_du_volume_sur_le_dessus():
+    d = desc("raides"); d["cheveux"]["ligne_frontale"] = "golfes marqués, ligne frontale reculée"
+    ids = {c["id"] for c in cerveau.coupes_pour(CAT, cerveau.profil(d))}
+    assert "pompadour" not in ids and "buzz" in ids
+    assert "pompadour" in {c["id"] for c in cerveau.coupes_pour(CAT, cerveau.profil(desc("raides")))}
+
+
+def test_analyste_decrit_la_densite_de_la_barbe():
+    import agents
+    assert "densite" in agents.SCHEMA_ANALYSTE["properties"]["barbe"]["properties"]
+
+
+def test_style_et_temps_du_matin_passent_le_filtre():
+    # 1/12 soir : « il faut connaître le style de la personne » ; valeurs fermées seulement
+    r = cerveau.filtrer_reponses({"style": "soigne", "temps": "peu", "demelage": "casse", "style2": "x", "temps_libre": "texte libre"})
+    assert r == {"style": "soigne", "temps": "peu", "demelage": "casse"}
+    assert cerveau.filtrer_reponses({"style": "n'importe quoi"}) == {}
+    assert "« style »" in chapitres.CONSIGNE_TRAME

@@ -55,12 +55,13 @@ def schema_chapitre_trame(cat: dict) -> dict:
     """Trame visagiste (1/12) : chaque explication, conseil, geste, produit et précaution cite une fiche reçue ("fiche" = son numéro) ;
     les explications et la précaution recopient en plus un extrait exact de la fiche ("appui"), contrôlé mot pour mot par cerveau.appui_valide."""
     cite = _obj({"texte": S, "fiche": I, "appui": S})
-    choix = _obj({"id": S, "nom": S, "pourquoi": S, "fiche": I})
+    lecture = {"marche": S, "limite": S, "allure": S, "entretien": S}
+    choix = _obj({"id": S, "nom": S, "pourquoi": S, "fiche": I, **lecture})
     return _obj({"chapitre": _obj({"chapitre": S, "afficher": {"type": "boolean"}, "vu": _liste(_obj({"texte": S, "etiquette": S})), "sens": _liste(cite),
                                    "objectif": S, "premier": choix, "sur": choix, "audacieux": choix, "eviter": cite,
                                    "routine": _liste(_obj({"moment": S, "geste": S, "detail": S, "picto": S, "fiche": I})),
                                    "produits": _liste(_obj({"type": S, "cle": S, "pourquoi": S, "fiche": I, "moment": S})),
-                                   "autres": _liste(_obj({"id": S, "pourquoi": S, "fiche": I}))})})
+                                   "autres": _liste(_obj({"id": S, "pourquoi": S, "fiche": I, **lecture}))})})
 
 
 CONSIGNE_TRAME = """
@@ -81,6 +82,13 @@ CONSIGNE_TRAME = """
      ajoute ou retire (volume sur les côtés, hauteur, front dégagé, visage encadré, mâchoire mise en valeur) en t'appuyant sur les fiches
      « Coupe et forme du visage » ; puis ce qu'il demande avec sa texture (longueur nécessaire, entretien). Un style qui « donne du caractère »
      se présente comme un choix de style, jamais comme une règle. "autres" = [] pour les chapitres sans liste.
+     LECTURE PAR COUPE (chaque choix et chaque "autres", la personne la lit en voyant le style sur SA photo) : quatre phrases courtes
+     (25 mots au plus), toutes différentes d'une coupe à l'autre, qui partent de SON visage tel que décrit, comme un visagiste devant elle :
+     "marche" = ce qui marche sur son visage avec ce style (ex. « Le volume sur les côtés équilibre ton visage long. ») ;
+     "limite" = ce qui marche moins, dit franchement (ex. « Les twists tirés allongent un peu ton visage : pas l'idéal, mais ça donne du style. ») ;
+     "allure" = l'allure et le style de vie qu'il donne (soigné, décontracté, affirmé, sobre au travail…), sans rien déduire de sa personnalité ;
+     "entretien" = ce qu'il demande avec SA texture (longueur nécessaire, temps, fréquence chez le coiffeur), d'après les fiches reçues.
+     Barbe : même lecture (ce que la barbe fait à la mâchoire et au menton, sa densité si elle est décrite, les poils incarnés si une fiche en parle).
    DERMATOLOGUE (chapitres "peau" et "grain") : une routine COMPLÈTE dans "routine", chaque geste avec "moment" :
      "matin" (nettoyer en douceur, hydrater, protéger du soleil), "soir" (nettoyer, hydrater ; un actif seulement si un besoin vu le justifie
      et qu'une fiche le permet), "sport" (avant et après l'effort, d'après les fiches « Sport et peau »), "semaine" (ce qui se fait une ou deux
@@ -90,6 +98,9 @@ CONSIGNE_TRAME = """
    CHEVEUX ET BARBE : la routine aussi a ses "moment" ("jour", "semaine", "sport" d'après la fiche « Sport et cheveux », "soir" pour la nuit).
    Les réponses de la personne (champ « reponses » : type de peau, sensibilité, boutons, sport, état naturel des cheveux, produits chimiques,
    chaleur, rasage) priment sur ce que la photo laisse deviner ; tu t'en sers et tu le dis (« tu m'as dit que… »).
+   « style » (sobre, soigné, décontracté, affirmé) et « temps » (le temps qu'elle accepte le matin : peu, moyen, beaucoup) guident
+   l'ordre des coupes et les phrases "allure" et "entretien" : une coupe qui demande beaucoup de temps se dit franchement à qui en a peu.
+   « demelage » (facile, nœuds, casse) guide la routine des cheveux : démêlage sur cheveux mouillés et protection la nuit si une fiche en parle.
    Tu n'utilises QUE les fiches du champ « catalogue » : elles ont été choisies dans la bibliothèque pour cette personne (sa texture, sa peau,
    ce qui se voit). Si aucune fiche ne justifie une idée, tu ne l'écris pas. Une phrase sans fiche valide, ou dont l'extrait n'est pas
    dans la fiche, est retirée avant l'affichage. Ordre des priorités : sécurité et santé, puis intégrité du cheveu et de la peau, puis ses
@@ -278,6 +289,11 @@ def _citations(cid: str, c: dict, autorises: dict, retraits: dict) -> dict:
     return c
 
 
+def _lecture(x: dict) -> dict:
+    """Lecture de visagiste d'une coupe (1/12 soir) : ce qui marche, ce qui marche moins, l'allure, l'entretien ; chaque phrase coupée à 25 mots."""
+    return {k: t for k in ("marche", "limite", "allure", "entretien") if (t := _texte(x.get(k), 25))}
+
+
 def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorises: dict | None = None, retraits: dict | None = None, permises: set | None = None) -> dict:
     permises = permises if permises is not None else set(coupes)
     if not isinstance(c, dict):
@@ -316,10 +332,10 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorise
                 raise _Ecarte(f"{rang} : identifiant hors liste ({str(x.get('id'))[:30]!r}, nom {str(x.get('nom'))[:30]!r})")
             if cid == "cheveux" and tex and coupes[i].get("textures") and tex not in coupes[i]["textures"]:
                 raise _Ecarte(f"{rang} : coupe incompatible avec la texture")
-            if cid == "cheveux" and trame and i not in permises:
+            if cid in ("cheveux", "barbe") and trame and permises is not None and i not in permises:
                 if retraits is not None: retraits["coupe hors de la liste permise"] = retraits.get("coupe hors de la liste permise", 0) + 1
                 continue
-            conseils[rang] = {"id": i, "nom": listes[cid][i], "pourquoi": pourquoi, **({"essai": ESSAI_DU_CHAPITRE[cid]} if cid in ESSAI_DU_CHAPITRE else {})}
+            conseils[rang] = {"id": i, "nom": listes[cid][i], "pourquoi": pourquoi, **_lecture(x), **({"essai": ESSAI_DU_CHAPITRE[cid]} if cid in ESSAI_DU_CHAPITRE else {})}
         else:
             if not (nom := _texte(x.get("nom"), 8)):
                 raise _Ecarte(f"{rang} : nom manquant")
@@ -335,9 +351,9 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorise
             i = visagiste.resoudre(x.get("id"), listes[cid])
             if i is None or i in pris or (cid == "cheveux" and tex and coupes[i].get("textures") and tex not in coupes[i]["textures"]):
                 continue
-            if cid == "cheveux" and i not in permises:
+            if cid in ("cheveux", "barbe") and permises is not None and i not in permises:
                 continue
-            pris.add(i); autres.append({"id": i, "nom": listes[cid][i], "pourquoi": pq, **({"essai": ESSAI_DU_CHAPITRE[cid]} if cid in ESSAI_DU_CHAPITRE else {})})
+            pris.add(i); autres.append({"id": i, "nom": listes[cid][i], "pourquoi": pq, **_lecture(x), **({"essai": ESSAI_DU_CHAPITRE[cid]} if cid in ESSAI_DU_CHAPITRE else {})})
     if len({k["nom"].lower() for k in conseils.values()}) < (len(conseils) if trame else 3):
         raise _Ecarte("trois propositions non distinctes")
     if not (eviter := _texte(c.get("eviter"), 30)) and not trame:
