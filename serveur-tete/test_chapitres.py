@@ -317,3 +317,8 @@ def test_guide_sans_lunettes_quand_non_portees():
     assert "lunettes" not in [c["id"] for c in g["chapitres"]] and "lunettes" in g["ecartes"]
     d["lunettes"] = "portées"
     assert "lunettes" in [c["id"] for c in chapitres.nettoyer_guide(bloc(), CAT, d, None)["chapitres"]]
+
+
+def test_ouverture_ecrite_comme_un_visagiste_qui_parle():
+    # 1/12 soir : le résumé d'accueil doit se lire comme celui du visage d'exemple (ce que je vois, puis ce qu'on en fera), sans jargon entre parenthèses
+    assert "c'est par là qu'on commence" in chapitres.CONSIGNE and "sans parenthèses" in chapitres.CONSIGNE

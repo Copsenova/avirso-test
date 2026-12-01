@@ -196,3 +196,8 @@ def test_style_et_temps_du_matin_passent_le_filtre():
     assert r == {"style": "soigne", "temps": "peu", "demelage": "casse"}
     assert cerveau.filtrer_reponses({"style": "n'importe quoi"}) == {}
     assert "« style »" in chapitres.CONSIGNE_TRAME
+
+
+def test_objectifs_choisis_sur_les_cartes_passent_le_filtre():
+    r = cerveau.filtrer_reponses({"objectifs": ["coupe", "barbe", "pirater"], "peau": "boutons"})
+    assert r == {"peau": "boutons", "objectifs": ["coupe", "barbe"]}

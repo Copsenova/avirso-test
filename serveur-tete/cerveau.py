@@ -183,4 +183,6 @@ def filtrer_reponses(d) -> dict:
     out = {k: d[k] for k, ok in FERME.items() if isinstance(d.get(k), str) and d[k] in ok}
     if isinstance(d.get("chimique"), list):
         out["chimique"] = [x for x in d["chimique"] if x in ("coloration", "decoloration", "defrisage", "lissage")][:4]
+    if isinstance(d.get("objectifs"), list):      # 1/12 soir : « Qu'est-ce qui t'amène ? » est maintenant une carte pendant la lecture
+        out["objectifs"] = [x for x in d["objectifs"] if x in ("valeur", "coupe", "barbe", "peau", "maquillage", "lunettes", "decouvrir")][:7]
     return out

@@ -199,7 +199,10 @@ CONSIGNE = f"""
    comme un visagiste qui lui parle en face : phrases courtes, chaleureuses, un collégien doit comprendre, tout mot du métier expliqué.
    Limites strictes (au-delà, la phrase est coupée à l'affichage) : ouverture, "sens", "pourquoi" et "eviter" : 30 mots au plus par phrase ;
    "vu" : 25 mots au plus ; "objectif" et "detail" : 20 mots au plus ; "type" d'un produit : 8 mots au plus ; "geste" : 6 mots au plus.
-   - "ouverture" : 3 phrases au plus, dans cet ordre : la forme de son visage, ses cheveux, sa peau et son sous-ton.
+   - "ouverture" : 3 phrases au plus, dans cet ordre : la forme de son visage, ses cheveux, sa peau et son sous-ton. Écris comme un visagiste
+     qui parle à la personne en face de lui, 25 mots au plus, sans parenthèses ni jargon : ce que tu vois, puis ce que vous allez en faire
+     (ex. « Tes cheveux brun foncé sont lisses, mais tirés en arrière tous les jours : c'est par là qu'on commence. » ;
+     « Ta peau claire porte des taches de rousseur : on en parlera pour le soleil et pour tes couleurs. »).
    - "chapitres" : une liste, un objet par chapitre, avec "chapitre" = harmonie (l'équilibre de l'ensemble du visage), cheveux, peau,
      grain (grain de peau : pores et texture), barbe, regard (yeux et sourcils), lunettes, couleurs (des vêtements) ou soins (massage
      du visage et gua sha), dans cet ordre. Pour chacun :
