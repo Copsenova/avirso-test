@@ -1743,6 +1743,59 @@
     "lisse"
    ],
    "description": "a Japanese layered cut with airy textured layers"
+  },
+  {
+   "id": "braids_bun",
+   "nom": "Tresses en chignon (braids bun)",
+   "famille": "Tresses",
+   "longueur": "mi-long",
+   "textures": [
+    "crepu",
+    "boucle",
+    "ondule"
+   ],
+   "description": "cornrows braided straight back from the hairline and gathered into a neat bun at the crown"
+  },
+  {
+   "id": "vanilles_mi_longues",
+   "nom": "Vanilles mi-longues",
+   "famille": "Twists",
+   "longueur": "mi-long",
+   "textures": [
+    "crepu",
+    "boucle"
+   ],
+   "description": "medium-length two-strand twists of afro-textured hair, about 15 cm, falling around the face and over the forehead"
+  },
+  {
+   "id": "degrade_haut_coils",
+   "nom": "Dégradé haut et boucles serrées",
+   "famille": "Dégradés",
+   "longueur": "court",
+   "textures": [
+    "crepu"
+   ],
+   "description": "a high fade with dense tightly coiled afro hair about 5 cm on top"
+  },
+  {
+   "id": "taper_coils",
+   "nom": "Taper et boucles serrées",
+   "famille": "Dégradés",
+   "longueur": "court",
+   "textures": [
+    "crepu"
+   ],
+   "description": "a low taper fade at the temples and nape with short tightly coiled afro hair on top, natural rounded shape"
+  },
+  {
+   "id": "mullet_coils",
+   "nom": "Mulet à boucles serrées",
+   "famille": "Dégradés",
+   "longueur": "court",
+   "textures": [
+    "crepu"
+   ],
+   "description": "a burst fade mullet with tightly coiled afro hair longer at the back, short on the sides"
   }
  ],
  "couleurs": [

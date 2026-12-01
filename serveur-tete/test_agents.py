@@ -391,3 +391,13 @@ def test_analyste_decrit_ce_que_montrent_les_poses_en_plus():
     assert {"ligne_frontale", "dessus"} <= set(p["cheveux"]["properties"]) and "sous_menton" in p["barbe"]["properties"]
     assert "menton levé" in agents.CONSIGNE_ANALYSTE and "tête baissée" in agents.CONSIGNE_ANALYSTE
     assert "jamais de diagnostic" in agents.CONSIGNE_ANALYSTE
+
+
+def test_reponses_arrivees_pendant_la_lecture_vont_aux_chapitres():
+    import json, test_chapitres
+    c = _ClientGuide()
+    agents.analyser(c, [], SAVOIR, {"objectifs": []}, styles=test_chapitres.CAT, guide_seul=True, attendre_reponses=lambda: {"peau": "boutons", "sport": "souvent"})
+    chap = [json.loads(m[0]["content"][0]["text"]) for (s, sch, _), m in zip(c.appels, c.messages_recus) if sch and "chapitre" in sch["properties"]]
+    assert chap and all(e["reponses"].get("peau") == "boutons" for e in chap)
+    peau = next(e for e in chap if any(f["sujet"] == "Actifs anti-acné" for f in e["catalogue"]))
+    assert peau

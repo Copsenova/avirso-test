@@ -256,7 +256,7 @@ def noms_des_vues(vues, n: int) -> list | None:
 
 
 def analyser(client, photos: list, catalogue: list, reponses: dict | None = None, styles: dict | None = None, atlas: list | None = None,
-             guide_seul: bool = False, vues: list | None = None) -> dict:
+             guide_seul: bool = False, vues: list | None = None, attendre_reponses=None) -> dict:
     """photos : contenu des fichiers (face, puis les côtés). Renvoie la description, l'analyse à afficher, les points et les fiches choisies."""
     import time
     temps, t0, jetons = {}, time.time(), {}
@@ -266,6 +266,12 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
                else "Voici les photos (face, puis les deux côtés). ")
     description = _appeler(client, CONSIGNE_ANALYSTE, images + [{"type": "text", "text": legende + "Décris l'apparence selon la forme demandée."}], 5000 if noms else 4000, SCHEMA_ANALYSTE, "analyste", jetons)
     temps["analyste"] = round(time.time() - t0, 1)
+    if attendre_reponses:      # questions posées pendant la lecture (1/12) : les réponses arrivent pendant que l'analyste regarde les photos
+        t_rep = time.time()
+        plus = attendre_reponses() or {}
+        if plus:
+            reponses = {**(reponses or {}), **plus}
+        temps["attente_reponses"] = round(time.time() - t_rep, 1)
     cat = [{"id": f["id"], "sujet": f["sujet"], "titre": f["titre"], "texte": f["texte"][:400], "niveau": f["niveau"], "nature": f.get("nature", ""), "releve": f.get("releve", "")} for f in catalogue]
     entree = {"description": description, "reponses": reponses or {}, "catalogue": cat}
     entree_atlas = []
@@ -333,7 +339,8 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
         ch = description.get("cheveux")
         if brut is not None:
             conseil["visagiste"] = visagiste.nettoyer_visagiste(brut.get("visagiste"), styles, {f["id"] for f in catalogue}, ch.get("texture", "") if isinstance(ch, dict) else "")
-        conseil["guide"] = chapitres.nettoyer_guide(brut_guide, styles, description, reponses, echecs, autorises if guide_seul else None)
+        permises = {c["id"] for c in cerveau.coupes_pour(styles, cerveau.profil(description, reponses))} if guide_seul else None
+        conseil["guide"] = chapitres.nettoyer_guide(brut_guide, styles, description, reponses, echecs, autorises if guide_seul else None, permises)
         if guide_seul:
             conseil["cerveau"] = {c: sorted(a) for c, a in autorises.items()}      # fiches envoyées à chaque chapitre (traçabilité)
         if conseil["guide"] is None:

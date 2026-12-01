@@ -18,6 +18,7 @@ CLES = ["nettoyant", "ceramides", "spf50", "baume-spf", "baume-nuit", "huile", "
         "peigne-dents-larges", "brosse-boucles", "eponge-twists", "brosse-sanglier-souple", "brosse-sanglier-dure", "durag", "bonnet-satin", "taie-satin",
         "serviette-microfibre", "diffuseur", "brosse-plate", "brosse-barbe", "peigne-barbe", "tondeuse-sabots"]
 BARBE_VISIBLE = {"naissante", "courte", "moyenne", "longue"}
+MOMENTS = {"matin", "soir", "sport", "semaine", "jour"}
 
 S = {"type": "string"}
 _obj = lambda props: {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
@@ -57,8 +58,9 @@ def schema_chapitre_trame(cat: dict) -> dict:
     choix = _obj({"id": S, "nom": S, "pourquoi": S, "fiche": I})
     return _obj({"chapitre": _obj({"chapitre": S, "afficher": {"type": "boolean"}, "vu": _liste(_obj({"texte": S, "etiquette": S})), "sens": _liste(cite),
                                    "objectif": S, "premier": choix, "sur": choix, "audacieux": choix, "eviter": cite,
-                                   "routine": _liste(_obj({"geste": S, "detail": S, "picto": S, "fiche": I})),
-                                   "produits": _liste(_obj({"type": S, "cle": S, "pourquoi": S, "fiche": I}))})})
+                                   "routine": _liste(_obj({"moment": S, "geste": S, "detail": S, "picto": S, "fiche": I})),
+                                   "produits": _liste(_obj({"type": S, "cle": S, "pourquoi": S, "fiche": I, "moment": S})),
+                                   "autres": _liste(_obj({"id": S, "pourquoi": S, "fiche": I}))})})
 
 
 CONSIGNE_TRAME = """
@@ -72,6 +74,22 @@ CONSIGNE_TRAME = """
      qu'aucune fiche ne concerne).
    - "produits" = OUTIL : seulement s'il répond à un besoin vu ; "fiche" = la fiche qui en parle. "routine" = GESTE : "fiche" = la fiche du geste.
    - "eviter" = PRÉCAUTIONS : "texte", "fiche" et "appui" recopié de la fiche.
+   VISAGISTE (chapitres "cheveux", "barbe", "harmonie") : "premier", "sur", "audacieux", puis "autres" = 4 à 6 autres choix de la liste reçue
+     ("id" exact, "pourquoi", "fiche"), tous DIFFÉRENTS. La liste de coupes est déjà filtrée pour SA texture naturelle (type de boucle compris) :
+     propose des styles variés de cette liste (courts, moyens, longs ; naturels, tressés, vrillés, locks… quand sa texture le permet).
+     Chaque "pourquoi" explique ce que le style fait sur SON visage : sa forme (description.visage.forme) et ses proportions, ce que le style
+     ajoute ou retire (volume sur les côtés, hauteur, front dégagé, visage encadré, mâchoire mise en valeur) en t'appuyant sur les fiches
+     « Coupe et forme du visage » ; puis ce qu'il demande avec sa texture (longueur nécessaire, entretien). Un style qui « donne du caractère »
+     se présente comme un choix de style, jamais comme une règle. "autres" = [] pour les chapitres sans liste.
+   DERMATOLOGUE (chapitres "peau" et "grain") : une routine COMPLÈTE dans "routine", chaque geste avec "moment" :
+     "matin" (nettoyer en douceur, hydrater, protéger du soleil), "soir" (nettoyer, hydrater ; un actif seulement si un besoin vu le justifie
+     et qu'une fiche le permet), "sport" (avant et après l'effort, d'après les fiches « Sport et peau »), "semaine" (ce qui se fait une ou deux
+     fois par semaine). 5 à 8 gestes. "produits" : un produit par geste utile (nettoyant doux, hydratant, écran solaire, puis l'actif ciblé s'il y a
+     un besoin), chacun avec "moment" et "fiche", 3 à 6 produits. "sens" explique sa peau : son type, sa couleur (ce qui change sur sa carnation),
+     sa fragilité ou sa sensibilité si elle est décrite ou dite dans ses réponses.
+   CHEVEUX ET BARBE : la routine aussi a ses "moment" ("jour", "semaine", "sport" d'après la fiche « Sport et cheveux », "soir" pour la nuit).
+   Les réponses de la personne (champ « reponses » : type de peau, sensibilité, boutons, sport, état naturel des cheveux, produits chimiques,
+   chaleur, rasage) priment sur ce que la photo laisse deviner ; tu t'en sers et tu le dis (« tu m'as dit que… »).
    Tu n'utilises QUE les fiches du champ « catalogue » : elles ont été choisies dans la bibliothèque pour cette personne (sa texture, sa peau,
    ce qui se voit). Si aucune fiche ne justifie une idée, tu ne l'écris pas. Une phrase sans fiche valide, ou dont l'extrait n'est pas
    dans la fiche, est retirée avant l'affichage. Ordre des priorités : sécurité et santé, puis intégrité du cheveu et de la peau, puis ses
@@ -82,20 +100,21 @@ CONSIGNE_TRAME = """
 
 # Fiches utiles à chaque chapitre (sujets de savoir.json) : chaque appel du guide ne reçoit que les siennes.
 SUJETS = {
-    "cheveux": {"Outils selon le type de cheveux", "Cheveux crépus", "Coiffures protectrices", "Cheveux bouclés et crépus", "Coiffants homme",
+    "cheveux": {"Structure du cheveu", "Forme du cheveu", "Casse du cheveu", "Gestes et cheveux", "Porosité du cheveu", "Cuir chevelu et pellicules",
+                "Chute de cheveux", "Sport et cheveux", "Outils selon le type de cheveux", "Cheveux crépus", "Coiffures protectrices", "Cheveux bouclés et crépus", "Coiffants homme",
                 "Définir ses boucles", "Types de cheveux", "Coupe et forme du visage", "Dégradés (fade et taper)", "Locks", "Contours et line-up",
                 "Cheveux et barbe blancs", "Couleur naturelle des cheveux", "Niveaux de couleur (coloration)", "Couleur de cheveux selon le sous-ton"},
     "peau": {"Actifs anti-acné", "Peaux foncées et noires", "Rétinoïdes et rétinol", "Maquillage des peaux foncées", "Carnations (échelles)", "Vitiligo",
              "Peau grasse", "Sous-tons et teint", "Écrans solaires", "Niacinamide", "Rougeurs et chaleur", "Vitamine C", "Acides exfoliants (AHA)",
              "Hydratation : les trois familles", "Albinisme", "Types de peau", "Peau sèche", "Taches de rousseur", "Bronzage et coups de soleil",
-             "Combiner les actifs", "Poils incarnés"},
+             "Combiner les actifs", "Poils incarnés", "Sport et peau"},
     "barbe": {"Poils incarnés", "Entretien de la barbe", "Contours et line-up", "Rasage", "Cheveux et barbe blancs", "Barbe selon la forme du visage",
               "Outils de la barbe"},
     "regard": {"Sourcils", "Faux cils", "Couleur des yeux", "Couleur des sourcils"},
     "lunettes": {"Taille de monture", "Forme de monture"},
     "couleurs": {"Couleurs des vêtements", "Sous-tons et teint", "Carnations (échelles)"},
     "harmonie": {"Proportions du visage", "Coupe et forme du visage", "Barbe selon la forme du visage", "Forme de monture"},
-    "grain": {"Pores et grain de peau", "Peau grasse", "Types de peau", "Niacinamide", "Rétinoïdes et rétinol", "Acides exfoliants (AHA)", "Écrans solaires"},
+    "grain": {"Sport et peau", "Pores et grain de peau", "Peau grasse", "Types de peau", "Niacinamide", "Rétinoïdes et rétinol", "Acides exfoliants (AHA)", "Écrans solaires"},
     "soins": {"Massage et gua sha", "Hydratation : les trois familles"},
 }
 ESSAI_DU_CHAPITRE = {"cheveux": "coupe", "lunettes": "lunettes"}     # choix que le serveur sait essayer sur la photo (coupes.consigne)
@@ -259,7 +278,8 @@ def _citations(cid: str, c: dict, autorises: dict, retraits: dict) -> dict:
     return c
 
 
-def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorises: dict | None = None, retraits: dict | None = None) -> dict:
+def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorises: dict | None = None, retraits: dict | None = None, permises: set | None = None) -> dict:
+    permises = permises if permises is not None else set(coupes)
     if not isinstance(c, dict):
         raise _Ecarte("absent")
     if c.get("afficher") is not True:
@@ -269,11 +289,13 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorise
     vu = [{"texte": _texte(v.get("texte"), 25), **({"etiquette": e} if (e := _etiquette(v.get("etiquette"))) else {})}
           for v in (c.get("vu") or [])[:4] if isinstance(v, dict) and _texte(v.get("texte"), 25)]
     sens = [s for s in (_texte(x, 30) for x in (c.get("sens") or [])[:3]) if s]
-    routine = [{"geste": _texte(g.get("geste"), 6), "detail": _texte(g.get("detail"), 20), **({"picto": g["picto"]} if g.get("picto") in PICTOS else {})}
-               for g in (c.get("routine") or [])[:4] if isinstance(g, dict) and _texte(g.get("geste"), 6)]
+    nmax = 10 if autorises is not None else 4      # trame : une vraie routine (matin, soir, après le sport, chaque semaine)
+    routine = [{"geste": _texte(g.get("geste"), 6), "detail": _texte(g.get("detail"), 20), **({"picto": g["picto"]} if g.get("picto") in PICTOS else {}),
+                **({"moment": g["moment"]} if g.get("moment") in MOMENTS else {})}
+               for g in (c.get("routine") or [])[:nmax] if isinstance(g, dict) and _texte(g.get("geste"), 6)]
     produits = [{"type": _texte(p.get("type"), 8), **({"cle": p["cle"]} if p.get("cle") in CLES and _cle_plausible(p["cle"], p.get("type")) else {}),
-                 **({"pourquoi": w} if (w := _texte(p.get("pourquoi"), 20)) else {})}
-                for p in (c.get("produits") or [])[:4] if isinstance(p, dict) and _texte(p.get("type"), 8)]
+                 **({"pourquoi": w} if (w := _texte(p.get("pourquoi"), 20)) else {}), **({"moment": p["moment"]} if p.get("moment") in MOMENTS else {})}
+                for p in (c.get("produits") or [])[:(7 if autorises is not None else 4)] if isinstance(p, dict) and _texte(p.get("type"), 8)]
     conseils = {}
     trame = autorises is not None
     rangs = ("premier", "sur", "audacieux")
@@ -294,11 +316,28 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorise
                 raise _Ecarte(f"{rang} : identifiant hors liste ({str(x.get('id'))[:30]!r}, nom {str(x.get('nom'))[:30]!r})")
             if cid == "cheveux" and tex and coupes[i].get("textures") and tex not in coupes[i]["textures"]:
                 raise _Ecarte(f"{rang} : coupe incompatible avec la texture")
+            if cid == "cheveux" and trame and i not in permises:
+                if retraits is not None: retraits["coupe hors de la liste permise"] = retraits.get("coupe hors de la liste permise", 0) + 1
+                continue
             conseils[rang] = {"id": i, "nom": listes[cid][i], "pourquoi": pourquoi, **({"essai": ESSAI_DU_CHAPITRE[cid]} if cid in ESSAI_DU_CHAPITRE else {})}
         else:
             if not (nom := _texte(x.get("nom"), 8)):
                 raise _Ecarte(f"{rang} : nom manquant")
             conseils[rang] = {"id": f"{cid}-{rang}", "nom": nom, "pourquoi": pourquoi}
+    if trame and not conseils:
+        raise _Ecarte("aucun conseil retenu après contrôle")
+    autres = []
+    if trame and cid in listes:      # trame : d'autres coupes (barbes, montures) qui lui iraient, chacune avec sa raison et sa fiche
+        pris = {k["id"] for k in conseils.values()}
+        for x in (c.get("autres") or [])[:8]:
+            if not isinstance(x, dict) or not (pq := _texte(x.get("pourquoi"), 30)):
+                continue
+            i = visagiste.resoudre(x.get("id"), listes[cid])
+            if i is None or i in pris or (cid == "cheveux" and tex and coupes[i].get("textures") and tex not in coupes[i]["textures"]):
+                continue
+            if cid == "cheveux" and i not in permises:
+                continue
+            pris.add(i); autres.append({"id": i, "nom": listes[cid][i], "pourquoi": pq, **({"essai": ESSAI_DU_CHAPITRE[cid]} if cid in ESSAI_DU_CHAPITRE else {})})
     if len({k["nom"].lower() for k in conseils.values()}) < (len(conseils) if trame else 3):
         raise _Ecarte("trois propositions non distinctes")
     if not (eviter := _texte(c.get("eviter"), 30)) and not trame:
@@ -313,13 +352,13 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorise
         raise _Ecarte("incomplet : " + ", ".join(manque))
     titre, picto, zones = TABLE[cid]
     out = {"id": cid, "titre": titre, "picto": picto, "zones": zones, "vu": vu, "sens": sens, "objectif": objectif,
-           "conseils": {**conseils, "eviter": eviter}, "routine": routine, "produits": produits}
+           "conseils": {**conseils, "eviter": eviter}, "routine": routine, "produits": produits, **({"autres": autres} if autres else {})}
     if autorises is not None:      # d'où vient ce qui est dit : les fiches de la bibliothèque citées, avec leur niveau de preuve et leur source
         out["sources"] = [{k: autorises[i][k] for k in ("id", "titre", "nature", "niveau", "source") if k in autorises[i]} for i in sorted(c.get("_cites", set()))]
     return out
 
 
-def nettoyer_guide(b, cat: dict, description: dict, reponses: dict | None, echecs: dict | None = None, autorises: dict | None = None) -> dict | None:
+def nettoyer_guide(b, cat: dict, description: dict, reponses: dict | None, echecs: dict | None = None, autorises: dict | None = None, permises: set | None = None) -> dict | None:
     """Revérifie le bloc « guide » : listes fermées, bornes, barbe seulement si visible ou demandée. None si rien d'affichable."""
     if isinstance(b, dict) and isinstance(b.get("chapitres"), list):      # forme du schéma : liste d'objets portant leur nom
         b = {**b, "chapitres": {c.get("chapitre"): c for c in b["chapitres"] if isinstance(c, dict) and isinstance(c.get("chapitre"), str)}}
@@ -343,7 +382,7 @@ def nettoyer_guide(b, cat: dict, description: dict, reponses: dict | None, echec
             continue
         try:
             r = retraits.setdefault(cid, {}) if autorises is not None else None
-            chapitres.append(_chapitre(cid, b["chapitres"].get(cid), listes, coupes, tex, (autorises or {}).get(cid) if autorises is not None else None, r))
+            chapitres.append(_chapitre(cid, b["chapitres"].get(cid), listes, coupes, tex, (autorises or {}).get(cid) if autorises is not None else None, r, permises))
         except _Ecarte as e:
             ecartes[cid] = str(e)
     if ecartes:

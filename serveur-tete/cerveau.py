@@ -17,12 +17,14 @@ CARNATIONS_FONCEES = {"mate", "foncée", "très foncée"}
 CONDITIONS = {
     "Vitiligo": lambda p: "vitiligo" in p["texte"],
     "Albinisme": lambda p: "albinis" in p["texte"],
-    "Actifs anti-acné": lambda p: _vu(r"bouton|acn|imperfection", p["texte"]),
+    "Actifs anti-acné": lambda p: _vu(r"bouton|acn|imperfection", p["texte"]) or p["reponses"].get("peau") == "boutons",
     "Rétinoïdes et rétinol": lambda p: _vu(r"bouton|acn|imperfection|taches? (brun|pigment)", p["texte"]),
-    "Rougeurs et chaleur": lambda p: p["rougeurs"],
+    "Rougeurs et chaleur": lambda p: p["rougeurs"] or p["reponses"].get("peau") == "sensible",
     "Taches de rousseur": lambda p: p["rousseur"],
-    "Peau grasse": lambda p: _vu(r"brill|gras", p["peau_texte"]),
-    "Peau sèche": lambda p: _vu(r"sèche|sech|desquam|squam", p["peau_texte"]),
+    "Sport et peau": lambda p: p["reponses"].get("sport") in ("souvent", "parfois", None),
+    "Sport et cheveux": lambda p: p["reponses"].get("sport") in ("souvent", "parfois", None),
+    "Peau grasse": lambda p: _vu(r"brill|gras", p["peau_texte"]) or p["reponses"].get("peau_type") in ("grasse", "mixte"),
+    "Peau sèche": lambda p: _vu(r"sèche|sech|desquam|squam", p["peau_texte"]) or p["reponses"].get("peau_type") in ("seche", "mixte"),
     "Poils incarnés": lambda p: p["barbe"] or p["reponses"].get("peau") in ("boutons",) or p["reponses"].get("rasage") == "boutons",
     "Cheveux et barbe blancs": lambda p: p["blancs"],
     "Faux cils": lambda p: "maquillage" in p["objectifs"],
@@ -34,6 +36,9 @@ CONDITIONS = {
     "Niveaux de couleur (coloration)": lambda p: "coloration" in p["chimique"] or "decoloration" in p["chimique"] or "couleur" in p["texte_reponses"],
 }
 # une coupe dont le rendu demande des cheveux lissés (fer, défrisage) ou un produit chimique : jamais proposée sur cheveux bouclés ou crépus
+# boucles lâches (type 2-3) : ce n'est pas la texture d'un cheveu crépu (type 4) ; une coupe qui les dessine ne lui est pas proposée
+BOUCLES_LACHES = re.compile(r"curl|wav|springy", re.I)
+COILS = re.compile(r"coil|afro|kink|twist|braid|loc|knot|cornrow|waves", re.I)
 LISSAGE = re.compile(r"straight hair|straightened|silk press|slicked straight|smooth and glossy|wet-look|jheri|relaxed", re.I)
 MAX_FICHES = 14
 
@@ -126,6 +131,8 @@ def coupes_pour(cat: dict, p: dict) -> list:
             continue
         if p["texture"] in ("crepu", "boucle") and LISSAGE.search(c.get("description", "")) and not lisse_assume:
             continue
+        if p["texture"] == "crepu" and BOUCLES_LACHES.search(c.get("description", "")) and not COILS.search(c.get("description", "")):
+            continue
         out.append(c)
     return out
 
@@ -144,3 +151,17 @@ def appui_valide(appui, fiche_id, autorises: dict) -> bool:
 
 def fiche_valide(fiche_id, autorises: dict) -> bool:
     return isinstance(fiche_id, int) and fiche_id in autorises
+
+
+# ------------------------------------------------------------------ réponses aux questions posées pendant la lecture
+FERME = {"peau": {"boutons", "normale_seche", "sensible", "inconnu"}, "peau_type": {"grasse", "seche", "mixte", "normale", "ne_sais_pas"},
+         "sport": {"souvent", "parfois", "jamais"}, "naturel": {"oui", "non"}, "chaleur": {"souvent", "parfois", "jamais"}, "rasage": {"boutons", "sans", "pas"}}
+
+
+def filtrer_reponses(d) -> dict:
+    """Seules des valeurs d'une liste fermée passent : rien de libre, rien de personnel."""
+    d = d if isinstance(d, dict) else {}
+    out = {k: d[k] for k, ok in FERME.items() if isinstance(d.get(k), str) and d[k] in ok}
+    if isinstance(d.get("chimique"), list):
+        out["chimique"] = [x for x in d["chimique"] if x in ("coloration", "decoloration", "defrisage", "lissage")][:4]
+    return out

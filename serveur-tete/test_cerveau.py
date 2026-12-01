@@ -125,3 +125,27 @@ def test_conseil_libre_sans_fiche_laisse_sa_place():
     b = {"ouverture": ["x"], "chapitres": [{**ch, "chapitre": "peau"}]}
     c = chapitres.nettoyer_guide(b, CAT, desc(), {}, autorises={"peau": _aut(fid)})["chapitres"][0]
     assert c["conseils"]["premier"]["nom"] == "Crème hydratante" and "audacieux" not in c["conseils"]
+
+
+def test_cheveux_crepus_sans_boucles_laches():
+    ids = {c["id"] for c in cerveau.coupes_pour(CAT, cerveau.profil(desc("crépus")))}
+    assert not ids & {"long_boucle", "carre_boucle", "court_boucle", "degrade_boucles", "jheri_curl"}
+    assert {"twists", "bantu_knots", "tresses", "locks", "degrade_waves", "afro", "twist_out"} <= ids
+
+
+def test_cheveux_lisses_ou_ondules_gardent_leurs_coupes():
+    ids = {c["id"] for c in cerveau.coupes_pour(CAT, cerveau.profil(desc("ondulés")))}
+    assert "long_ondule" in ids and "afro" not in ids
+
+
+def test_reponses_fermees_seulement():
+    r = cerveau.filtrer_reponses({"peau": "boutons", "peau_type": "grasse", "sport": "souvent", "chimique": ["lissage", "<script>"], "message": "mon nom", "naturel": "peut-être"})
+    assert r == {"peau": "boutons", "peau_type": "grasse", "sport": "souvent", "chimique": ["lissage"]}
+
+
+def test_reponses_ouvrent_les_bonnes_fiches():
+    p = cerveau.profil(desc(aspect="peau unie, sans brillance"), {"peau": "boutons", "peau_type": "grasse", "sport": "jamais"})
+    sujets = {f["sujet"] for f in cerveau.fiches_pour("peau", p, SAVOIR, chapitres.SUJETS)}
+    assert {"Actifs anti-acné", "Peau grasse"} <= sujets and "Sport et peau" not in sujets
+    p2 = cerveau.profil(desc(), {"sport": "souvent"})
+    assert "Sport et cheveux" in {f["sujet"] for f in cerveau.fiches_pour("cheveux", p2, SAVOIR, chapitres.SUJETS)}

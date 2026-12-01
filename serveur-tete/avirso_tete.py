@@ -9,6 +9,7 @@
 #
 # Aucune clé n'est écrite ici : l'accès à Modal se fait par « modal token new » sur la machine qui déploie.
 import os
+import re
 import modal
 
 LP_COMMIT = "main"      # à figer sur un commit précis avant l'ouverture au public
@@ -284,8 +285,37 @@ def fabriquer(photos: list[bytes], cote: int = 960) -> dict:
         shutil.rmtree(dossier, ignore_errors=True)      # rien n'est gardé
 
 
+REPONSES = modal.Dict.from_name("avirso-reponses", create_if_missing=True)      # réponses en transit (valeurs fermées), effacées dès la lecture
+def filtrer_reponses(d) -> dict:
+    import sys
+    sys.path.insert(0, "/root")
+    from cerveau import filtrer_reponses as f
+    return f(d)
+
+
+def attente_reponses(jeton: str, limite: float = 25.0):
+    """Renvoie une fonction qui attend les réponses de ce jeton (au plus `limite` secondes), puis les efface."""
+    import time
+    def attendre():
+        if not jeton:
+            return {}
+        debut = time.time()
+        while time.time() - debut < limite:
+            try:
+                d = REPONSES.get(jeton)
+            except Exception:
+                d = None
+            if d is not None:
+                try: REPONSES.pop(jeton)
+                except Exception: pass
+                return filtrer_reponses(d)
+            time.sleep(1)
+        return {}
+    return attendre
+
+
 @app.function(timeout=600, max_containers=4, secrets=SECRETS)      # 199 s mesurés à chaud le 27/11 : marge
-def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seul: bool = False, vues: list | None = None) -> dict:
+def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seul: bool = False, vues: list | None = None, jeton: str = "") -> dict:
     """Analyste, chercheur et conseiller : description de l'apparence, choix des fiches sourcées, analyse à afficher. Rien n'est gardé."""
     import json, sys, time
     sys.path.insert(0, "/root")
@@ -294,7 +324,7 @@ def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seu
         import anthropic, agents
         r = agents.analyser(anthropic.Anthropic(), photos, json.load(open("/root/savoir.json", encoding="utf-8")), reponses,
                             styles=json.load(open("/root/catalogue.json", encoding="utf-8")), atlas=json.load(open("/root/atlas.json", encoding="utf-8")),
-                            guide_seul=guide_seul, vues=vues)
+                            guide_seul=guide_seul, vues=vues, attendre_reponses=attente_reponses(jeton) if jeton else None)
         r["secondes"] = round(time.time() - t0, 1)
         return r
     except Exception as e:
@@ -344,7 +374,7 @@ def site():
         return {"id": appel.object_id}
 
     @web.post("/analyses")
-    async def creer_analyse(photos: list[UploadFile] = File(...), reponses: str = Form("{}"), guide_seul: str = Form(""), vues: str = Form("")):
+    async def creer_analyse(photos: list[UploadFile] = File(...), reponses: str = Form("{}"), guide_seul: str = Form(""), vues: str = Form(""), jeton: str = Form("")):
         import json
         if not AVEC_ANALYSE:
             raise HTTPException(503, "analyse pas encore activée")
@@ -362,14 +392,17 @@ def site():
             rep = {}
         # seules deux clés passent : les objectifs choisis dans une liste fermée, et un message court de la personne
         rep = rep if isinstance(rep, dict) else {}
+        rep_brut = rep
         permis = {"valeur", "coupe", "barbe", "peau", "maquillage", "lunettes", "decouvrir"}
         rep = {"objectifs": [o for o in rep.get("objectifs", []) if isinstance(o, str) and o in permis][:7],
                "message": rep.get("message", "")[:300] if isinstance(rep.get("message"), str) else ""}
+        rep.update(filtrer_reponses(rep_brut))
         # vues : nom de chaque photo, dans une liste fermée (face, cote, menton_leve, tete_baissee) ; sans elle, trois photos comme avant
         noms = [v for v in vues.split(",")][:MAX_PHOTOS] if vues else None
         if noms and (len(noms) != len(contenus) or any(v not in ("face", "cote", "menton_leve", "tete_baissee") for v in noms)):
             raise HTTPException(400, "vues inconnues ou en nombre différent des photos")
-        appel = await analyser_photos.spawn.aio(contenus, rep, guide_seul == "1", noms)
+        jeton = jeton if re.fullmatch(r"[a-f0-9]{32}", jeton or "") else ""
+        appel = await analyser_photos.spawn.aio(contenus, rep, guide_seul == "1", noms, jeton)
         return {"id": appel.object_id}
 
     @web.post("/coupes")
@@ -398,6 +431,13 @@ def site():
             contenus.append(c)
         appel = await (PortraitRelief() if ESSAI_ANCIEN else Retoucheur()).retoucher.spawn.aio(contenus, coupe, teinte, barbe, texture_barbe, couleur_barbe, lunettes, glabre == "1", studio == "1")      # serveur rapide (instantané)
         return {"id": appel.object_id}
+
+    @web.post("/reponses/{jeton}")
+    async def deposer_reponses(jeton: str, corps: dict):
+        if not re.fullmatch(r"[a-f0-9]{32}", jeton):
+            raise HTTPException(400, "jeton invalide")
+        await REPONSES.put.aio(jeton, filtrer_reponses(corps))
+        return {"ok": True}
 
     @web.post("/portraits")
     async def creer_portrait(photos: list[UploadFile] = File(...)):
