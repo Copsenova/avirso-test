@@ -47,6 +47,37 @@ def schema_chapitre(cat: dict) -> dict:
 
 
 SCHEMA_OUVERTURE = _obj({"ouverture": _liste(S)})
+I = {"type": "integer"}
+
+
+def schema_chapitre_trame(cat: dict) -> dict:
+    """Trame visagiste (1/12) : chaque explication, conseil, geste, produit et précaution cite une fiche reçue ("fiche" = son numéro) ;
+    les explications et la précaution recopient en plus un extrait exact de la fiche ("appui"), contrôlé mot pour mot par cerveau.appui_valide."""
+    cite = _obj({"texte": S, "fiche": I, "appui": S})
+    choix = _obj({"id": S, "nom": S, "pourquoi": S, "fiche": I})
+    return _obj({"chapitre": _obj({"chapitre": S, "afficher": {"type": "boolean"}, "vu": _liste(_obj({"texte": S, "etiquette": S})), "sens": _liste(cite),
+                                   "objectif": S, "premier": choix, "sur": choix, "audacieux": choix, "eviter": cite,
+                                   "routine": _liste(_obj({"geste": S, "detail": S, "picto": S, "fiche": I})),
+                                   "produits": _liste(_obj({"type": S, "cle": S, "pourquoi": S, "fiche": I}))})})
+
+
+CONSIGNE_TRAME = """
+5. TRAME DU VISAGISTE (obligatoire, elle prime sur les consignes ci-dessus si elles divergent) : tu suis la démarche d'un visagiste professionnel,
+   dans cet ordre, pour CETTE personne : OBSERVATION → MÉCANISME → BESOIN → CONSEIL → OUTIL → GESTE → PRÉCAUTIONS.
+   - "vu" = OBSERVATION : seulement ce que dit la description de l'analyste. Si un trait est « indéterminé », tu ne l'affirmes pas.
+   - "sens" = MÉCANISME : pourquoi c'est ainsi et ce que ça change pour elle, expliqué À PARTIR D'UNE FICHE du champ « catalogue ».
+     Chaque phrase : "fiche" = le numéro de la fiche ; "appui" = un extrait recopié MOT POUR MOT de cette fiche (4 à 25 mots, sans rien changer).
+   - "objectif" = BESOIN : ce qu'elle gagne, en une phrase.
+   - "premier", "sur", "audacieux" = CONSEIL relié à ce qu'on voit ; "fiche" = la fiche qui le justifie (0 seulement si c'est un choix de liste
+     qu'aucune fiche ne concerne).
+   - "produits" = OUTIL : seulement s'il répond à un besoin vu ; "fiche" = la fiche qui en parle. "routine" = GESTE : "fiche" = la fiche du geste.
+   - "eviter" = PRÉCAUTIONS : "texte", "fiche" et "appui" recopié de la fiche.
+   Tu n'utilises QUE les fiches du champ « catalogue » : elles ont été choisies dans la bibliothèque pour cette personne (sa texture, sa peau,
+   ce qui se voit). Si aucune fiche ne justifie une idée, tu ne l'écris pas. Une phrase sans fiche valide, ou dont l'extrait n'est pas
+   dans la fiche, est retirée avant l'affichage. Ordre des priorités : sécurité et santé, puis intégrité du cheveu et de la peau, puis ses
+   besoins, puis la faisabilité, puis les goûts. La liste de coupes reçue est déjà filtrée pour sa texture : jamais de coupe qui demande de
+   lisser ou défriser des cheveux bouclés ou crépus. Le niveau de preuve d'une fiche ("nature") se respecte : un savoir-faire n'est pas un fait prouvé.
+"""
 
 
 # Fiches utiles à chaque chapitre (sujets de savoir.json) : chaque appel du guide ne reçoit que les siennes.
@@ -195,11 +226,46 @@ class _Ecarte(Exception):
     """Raison (sans donnée personnelle) pour laquelle un chapitre n'est pas affiché."""
 
 
-def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None) -> dict:
+def _citations(cid: str, c: dict, autorises: dict, retraits: dict) -> dict:
+    """Trame : garde ce qui cite une fiche reçue (et, pour les explications et la précaution, un extrait exact) ; retire le reste en le comptant."""
+    import cerveau
+    c = dict(c); cites = set()
+    def compte(k): retraits[k] = retraits.get(k, 0) + 1
+    sens = []
+    for x in c.get("sens") or []:
+        if isinstance(x, dict) and cerveau.appui_valide(x.get("appui"), x.get("fiche"), autorises):
+            sens.append(x.get("texte")); cites.add(x["fiche"])
+        else: compte("sens sans fiche ou extrait inexact")
+    c["sens"] = sens
+    ev = c.get("eviter")
+    if isinstance(ev, dict) and cerveau.appui_valide(ev.get("appui"), ev.get("fiche"), autorises):
+        c["eviter"] = ev.get("texte"); cites.add(ev["fiche"])
+    else:
+        c["eviter"] = None; compte("précaution sans fiche ou extrait inexact")
+    for rang in ("premier", "sur", "audacieux"):
+        x = c.get(rang)
+        if isinstance(x, dict) and cerveau.fiche_valide(x.get("fiche"), autorises):
+            cites.add(x["fiche"])
+        elif isinstance(x, dict) and cid not in LISTE_DU_CHAPITRE:      # conseil libre (peau, regard…) : il doit s'appuyer sur une fiche
+            c[rang] = None; compte("conseil sans fiche")
+    for cle, nom in (("routine", "geste sans fiche"), ("produits", "produit sans fiche")):
+        garde = []
+        for x in c.get(cle) or []:
+            if isinstance(x, dict) and cerveau.fiche_valide(x.get("fiche"), autorises):
+                garde.append(x); cites.add(x["fiche"])
+            else: compte(nom)
+        c[cle] = garde
+    c["_cites"] = cites
+    return c
+
+
+def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorises: dict | None = None, retraits: dict | None = None) -> dict:
     if not isinstance(c, dict):
         raise _Ecarte("absent")
     if c.get("afficher") is not True:
         raise _Ecarte("afficher faux")
+    if autorises is not None:
+        c = _citations(cid, c, autorises, retraits if retraits is not None else {})
     vu = [{"texte": _texte(v.get("texte"), 25), **({"etiquette": e} if (e := _etiquette(v.get("etiquette"))) else {})}
           for v in (c.get("vu") or [])[:4] if isinstance(v, dict) and _texte(v.get("texte"), 25)]
     sens = [s for s in (_texte(x, 30) for x in (c.get("sens") or [])[:3]) if s]
@@ -209,8 +275,17 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None) -> dict:
                  **({"pourquoi": w} if (w := _texte(p.get("pourquoi"), 20)) else {})}
                 for p in (c.get("produits") or [])[:4] if isinstance(p, dict) and _texte(p.get("type"), 8)]
     conseils = {}
-    for rang in ("premier", "sur", "audacieux"):
+    trame = autorises is not None
+    rangs = ("premier", "sur", "audacieux")
+    if trame:      # un conseil retiré par le contrôle laisse sa place au suivant ; le chapitre reste s'il en garde au moins un
+        restes = [c.get(r) for r in rangs if isinstance(c.get(r), dict)]
+        if not restes:
+            raise _Ecarte("aucun conseil appuyé sur une fiche")
+        c = {**c, **dict(zip(rangs, restes)), **{r: None for r in rangs[len(restes):]}}
+    for rang in rangs:
         x = c.get(rang)
+        if trame and x is None:
+            continue
         if not isinstance(x, dict) or not (pourquoi := _texte(x.get("pourquoi"), 30)):
             raise _Ecarte(f"{rang} : pourquoi manquant")
         if cid in listes:
@@ -224,23 +299,27 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None) -> dict:
             if not (nom := _texte(x.get("nom"), 8)):
                 raise _Ecarte(f"{rang} : nom manquant")
             conseils[rang] = {"id": f"{cid}-{rang}", "nom": nom, "pourquoi": pourquoi}
-    if len({k["nom"].lower() for k in conseils.values()}) < 3:
+    if len({k["nom"].lower() for k in conseils.values()}) < (len(conseils) if trame else 3):
         raise _Ecarte("trois propositions non distinctes")
-    if not (eviter := _texte(c.get("eviter"), 30)):
+    if not (eviter := _texte(c.get("eviter"), 30)) and not trame:
         raise _Ecarte("eviter manquant")
     objectif = _texte(c.get("objectif"), 20)
     if cid == "couleurs" and not produits:      # une palette n'a pas de produit de soin : les pièces viennent des couleurs choisies (liste fermée)
         produits = [{"type": f"Un vêtement {conseils[r]['nom'][:1].lower()}{conseils[r]['nom'][1:]}", "pourquoi": _texte(conseils[r]["pourquoi"], 20)}
-                    for r in ("premier", "sur", "audacieux")]
-    manque = [n for n, ok in (("vu", len(vu) >= 2), ("sens", sens), ("objectif", objectif), ("routine", len(routine) >= 3), ("produits", produits or cid in SANS_PRODUIT)) if not ok]
+                    for r in conseils]
+    min_routine = 2 if autorises is not None else 3      # trame : les gestes sans fiche sont retirés, deux gestes sourcés suffisent
+    manque = [n for n, ok in (("vu", len(vu) >= 2), ("sens", sens), ("objectif", objectif), ("routine", len(routine) >= min_routine), ("produits", produits or cid in SANS_PRODUIT)) if not ok]
     if manque:
         raise _Ecarte("incomplet : " + ", ".join(manque))
     titre, picto, zones = TABLE[cid]
-    return {"id": cid, "titre": titre, "picto": picto, "zones": zones, "vu": vu, "sens": sens, "objectif": objectif,
-            "conseils": {**conseils, "eviter": eviter}, "routine": routine, "produits": produits}
+    out = {"id": cid, "titre": titre, "picto": picto, "zones": zones, "vu": vu, "sens": sens, "objectif": objectif,
+           "conseils": {**conseils, "eviter": eviter}, "routine": routine, "produits": produits}
+    if autorises is not None:      # d'où vient ce qui est dit : les fiches de la bibliothèque citées, avec leur niveau de preuve et leur source
+        out["sources"] = [{k: autorises[i][k] for k in ("id", "titre", "nature", "niveau", "source") if k in autorises[i]} for i in sorted(c.get("_cites", set()))]
+    return out
 
 
-def nettoyer_guide(b, cat: dict, description: dict, reponses: dict | None, echecs: dict | None = None) -> dict | None:
+def nettoyer_guide(b, cat: dict, description: dict, reponses: dict | None, echecs: dict | None = None, autorises: dict | None = None) -> dict | None:
     """Revérifie le bloc « guide » : listes fermées, bornes, barbe seulement si visible ou demandée. None si rien d'affichable."""
     if isinstance(b, dict) and isinstance(b.get("chapitres"), list):      # forme du schéma : liste d'objets portant leur nom
         b = {**b, "chapitres": {c.get("chapitre"): c for c in b["chapitres"] if isinstance(c, dict) and isinstance(c.get("chapitre"), str)}}
@@ -251,7 +330,7 @@ def nettoyer_guide(b, cat: dict, description: dict, reponses: dict | None, echec
     ch = (description.get("cheveux") or {}) if isinstance(description, dict) else {}
     tex = visagiste.TEXTURES.get(str(ch.get("texture", "") if isinstance(ch, dict) else "").strip().lower())
     listes, coupes = _listes(cat), {c["id"]: c for c in cat["coupes"]}
-    chapitres, ecartes = [], {}
+    chapitres, ecartes, retraits = [], {}, {}
     for cid in ORDRE:
         if cid == "barbe" and not a_barbe:
             ecartes[cid] = "pas de barbe visible ni demandée"
@@ -263,11 +342,16 @@ def nettoyer_guide(b, cat: dict, description: dict, reponses: dict | None, echec
             ecartes[cid] = f"appel en échec : {echecs[cid]}"
             continue
         try:
-            chapitres.append(_chapitre(cid, b["chapitres"].get(cid), listes, coupes, tex))
+            r = retraits.setdefault(cid, {}) if autorises is not None else None
+            chapitres.append(_chapitre(cid, b["chapitres"].get(cid), listes, coupes, tex, (autorises or {}).get(cid) if autorises is not None else None, r))
         except _Ecarte as e:
             ecartes[cid] = str(e)
     if ecartes:
         print(f"chapitres écartés : {ecartes}", flush=True)
     if not phrases or not chapitres:
         return None
-    return {"profil": {"barbe": a_barbe}, "ouverture": {"phrases": phrases}, "chapitres": chapitres, "ecartes": ecartes}
+    out = {"profil": {"barbe": a_barbe}, "ouverture": {"phrases": phrases}, "chapitres": chapitres, "ecartes": ecartes}
+    if autorises is not None:
+        out["controle"] = {k: v for k, v in retraits.items() if v}
+        print(f"contrôle des citations : {out['controle']}", flush=True)
+    return out

@@ -10,6 +10,7 @@
 import base64, io, json, re
 import visagiste
 import chapitres
+import cerveau
 
 MODELE = "claude-sonnet-5-5"
 ZONES = ["forehead", "temples", "brows", "eyes", "nose", "cheeks", "mouth", "chin", "jaw"]
@@ -286,18 +287,31 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
         # appel prenait 188 s (vrai essai du 27/11). Un chapitre en échec n'écarte que lui.
         # Coût : chaque chapitre ne reçoit que les fiches de son sujet et sa liste ; l'ouverture, la seule description.
         from concurrent.futures import ThreadPoolExecutor
-        systeme_guide = consigne + chapitres.CONSIGNE
+        systeme_guide = consigne + chapitres.CONSIGNE + (chapitres.CONSIGNE_TRAME if guide_seul else "")
         texte = [{"type": "text", "text": json.dumps(entree, ensure_ascii=False)}]
         donnees = lambda e, note: [{"type": "text", "text": json.dumps(e, ensure_ascii=False)}, {"type": "text", "text": note.strip()}]
         a_rediger = [c for c in chapitres.ORDRE if chapitres.attendu(c, description, reponses)]
+        autorises = {}
         t1 = time.time()
         with ThreadPoolExecutor(2 + len(a_rediger)) as pool:
             # guide seul (1/12) : l'écran actuel n'affiche que la description et le guide ; l'appel du conseiller n'est pas lancé
             f_conseil = None if guide_seul else pool.submit(_appeler, client, consigne, texte, budget, schema, "conseiller", jetons)
             f_ouv = pool.submit(_appeler, client, systeme_guide, donnees({"description": description, "reponses": reponses or {}}, CONSIGNE_OUVERTURE_SEULE),
                                 1500, chapitres.SCHEMA_OUVERTURE, "ouverture", jetons)
-            f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(chapitres.entree_du_chapitre({**entree, "atlas": entree_atlas}, c), CONSIGNE_CHAPITRE_SEUL.format(c=c)),
-                                     4000, chapitres.schema_chapitre(styles), f"chapitre {c}", jetons) for c in a_rediger}
+            if guide_seul:      # trame (1/12) : le code cherche dans la bibliothèque ce qui vaut pour cette personne ; le rédacteur ne reçoit que ça
+                pr = cerveau.profil(description, reponses)
+                listes_t = visagiste.listes_pour_le_modele({**styles, "coupes": cerveau.coupes_pour(styles, pr)})
+                entrees = {}
+                for c in a_rediger:
+                    fiches = cerveau.fiches_pour(c, pr, catalogue, chapitres.SUJETS)
+                    autorises[c] = {f["id"]: f for f in fiches}
+                    nom = chapitres.LISTE_DU_CHAPITRE.get(c)
+                    entrees[c] = {"description": description, "reponses": reponses or {}, "catalogue": fiches, **({"listes": {nom: listes_t[nom]}} if nom in listes_t else {})}
+                f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(entrees[c], CONSIGNE_CHAPITRE_SEUL.format(c=c)),
+                                         5000, chapitres.schema_chapitre_trame(styles), f"chapitre {c}", jetons) for c in a_rediger}
+            else:
+                f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(chapitres.entree_du_chapitre({**entree, "atlas": entree_atlas}, c), CONSIGNE_CHAPITRE_SEUL.format(c=c)),
+                                         4000, chapitres.schema_chapitre(styles), f"chapitre {c}", jetons) for c in a_rediger}
             brut = f_conseil.result() if f_conseil else None
             if f_conseil:
                 temps["conseiller"] = round(time.time() - t1, 1)
@@ -319,7 +333,9 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
         ch = description.get("cheveux")
         if brut is not None:
             conseil["visagiste"] = visagiste.nettoyer_visagiste(brut.get("visagiste"), styles, {f["id"] for f in catalogue}, ch.get("texture", "") if isinstance(ch, dict) else "")
-        conseil["guide"] = chapitres.nettoyer_guide(brut_guide, styles, description, reponses, echecs)
+        conseil["guide"] = chapitres.nettoyer_guide(brut_guide, styles, description, reponses, echecs, autorises if guide_seul else None)
+        if guide_seul:
+            conseil["cerveau"] = {c: sorted(a) for c, a in autorises.items()}      # fiches envoyées à chaque chapitre (traçabilité)
         if conseil["guide"] is None:
             conseil["guide_erreur"] = erreur_guide or "rejeté au nettoyage"
             print(f"guide absent : {conseil['guide_erreur']}", flush=True)

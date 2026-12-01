@@ -1,0 +1,127 @@
+import json, os
+import cerveau
+import chapitres
+
+ICI = os.path.dirname(__file__)
+SAVOIR = json.load(open(os.path.join(ICI, "savoir.json"), encoding="utf-8"))
+CAT = json.load(open(os.path.join(ICI, "catalogue.json"), encoding="utf-8"))
+
+
+def desc(texture="crépus", barbe="courte", carnation="foncée", rousseur="quelques-unes", couleur="noir", aspect="légère brillance sur le front"):
+    return {"cheveux": {"texture": texture, "type_boucle": "4B", "couleur": couleur}, "barbe": {"presence": barbe, "poils_blancs": "non"},
+            "peau": {"carnation": carnation, "sous_ton": "chaud", "taches_de_rousseur": rousseur, "rougeurs": "aucune", "aspect_visible": aspect, "grain": "pores visibles sur le nez"},
+            "visage": {"forme": "ovale"}}
+
+
+def test_cheveux_crepus_ne_recoivent_pas_les_fiches_d_une_autre_texture():
+    p = cerveau.profil(desc("crépus"))
+    F = cerveau.fiches_pour("cheveux", p, SAVOIR, chapitres.SUJETS)
+    assert F and len(F) <= cerveau.MAX_FICHES
+    for f in F:
+        tex = cerveau.textures_de(f)
+        assert not tex or "crepu" in tex, f["titre"]
+    assert any("crepu" in cerveau.textures_de(f) for f in F[:3]), "les fiches propres à sa texture passent devant"
+
+
+def test_cheveux_lisses_meme_soin():
+    p = cerveau.profil(desc("raides"))
+    F = cerveau.fiches_pour("cheveux", p, SAVOIR, chapitres.SUJETS)
+    assert F and all(not cerveau.textures_de(f) or "lisse" in cerveau.textures_de(f) for f in F)
+    assert not any(f["sujet"] in ("Coiffures protectrices", "Locks", "Définir ses boucles") for f in F)
+
+
+def test_pas_de_fiche_sans_observation():
+    p = cerveau.profil(desc(rousseur="aucune", aspect="peau unie, sans brillance"))
+    sujets = {f["sujet"] for f in cerveau.fiches_pour("peau", p, SAVOIR, chapitres.SUJETS)}
+    assert not sujets & {"Vitiligo", "Albinisme", "Actifs anti-acné", "Taches de rousseur", "Peau grasse"}
+    p2 = cerveau.profil(desc(rousseur="quelques-unes"))
+    assert "Taches de rousseur" in {f["sujet"] for f in cerveau.fiches_pour("peau", p2, SAVOIR, chapitres.SUJETS)}
+
+
+def test_peau_claire_sans_fiche_peaux_foncees():
+    p = cerveau.profil(desc(carnation="claire"))
+    assert "Peaux foncées et noires" not in {f["sujet"] for f in cerveau.fiches_pour("peau", p, SAVOIR, chapitres.SUJETS)}
+
+
+def test_encyclopedie_jamais_etablie():
+    f = next(x for x in SAVOIR if x["id"] == 617)
+    assert f["nature"] == "Établi" and cerveau.nature(f) == "Repère"
+
+
+def test_aucune_coupe_lissee_sur_cheveux_crepus():
+    ids = {c["id"] for c in cerveau.coupes_pour(CAT, cerveau.profil(desc("crépus")))}
+    assert not ids & {"long_lisse", "mi_long", "long_crepu_etire", "sleek_back", "jheri_curl"}
+    assert {"afro", "twists"} <= ids
+    for c in cerveau.coupes_pour(CAT, cerveau.profil(desc("crépus"))):
+        assert "crepu" in c["textures"]
+
+
+def test_lissage_permis_si_la_personne_le_dit():
+    p = cerveau.profil(desc("crépus"), {"objectifs": [], "message": "je fais un lissage brésilien"})
+    assert "long_crepu_etire" in {c["id"] for c in cerveau.coupes_pour(CAT, p)}
+
+
+def test_appui_doit_etre_recopie_de_la_fiche_citee():
+    f = SAVOIR[0]; aut = {f["id"]: f}
+    extrait = " ".join(f["texte"].split()[3:10])
+    assert cerveau.appui_valide(extrait, f["id"], aut)
+    assert not cerveau.appui_valide("une phrase inventée qui ne figure nulle part", f["id"], aut)
+    assert not cerveau.appui_valide(extrait, 999999, aut)
+    assert not cerveau.appui_valide(" ".join(f["texte"].split()[:2]), f["id"], aut), "trop court"
+
+
+def test_negation_n_est_pas_une_observation():
+    assert not cerveau._vu(r"brill", "peau unie, sans brillance") and cerveau._vu(r"brill", "légère brillance sur le front")
+    assert not cerveau._vu(r"bouton", "pas de boutons visibles")
+
+
+def _aut(*ids):
+    return {i: next(f for f in SAVOIR if f["id"] == i) for i in ids}
+
+
+def _extrait(i, a=0, b=8):
+    return " ".join(next(f for f in SAVOIR if f["id"] == i)["texte"].split()[a:b])
+
+
+def _chap_trame(fid, faux=False):
+    cite = lambda: {"texte": "Ton cheveu se casse surtout au démêlage.", "fiche": fid, "appui": ("une phrase qui n'existe pas dans la fiche" if faux else _extrait(fid))}
+    ch = {"afficher": True, "vu": [{"texte": "Je vois des cheveux crépus et denses.", "etiquette": "4B"}, {"texte": "La coupe est courte.", "etiquette": ""}],
+          "sens": [cite()], "objectif": "Garder tes boucles en bonne santé.",
+          "premier": {"id": "afro", "nom": "", "pourquoi": "Elle garde ta texture.", "fiche": fid},
+          "sur": {"id": "twists", "nom": "", "pourquoi": "Elle définit tes boucles.", "fiche": 0},
+          "audacieux": {"id": "afro_degrade", "nom": "", "pourquoi": "Du volume sur le dessus.", "fiche": fid},
+          "eviter": cite(),
+          "routine": [{"geste": "Démêle mouillé", "detail": "à chaque lavage", "picto": "cheveux", "fiche": fid},
+                      {"geste": "Dors sur du satin", "detail": "chaque nuit", "picto": "sommeil", "fiche": fid},
+                      {"geste": "Geste inventé", "detail": "", "picto": "", "fiche": 123456}],
+          "produits": [{"type": "Crème sans rinçage", "cle": "creme-coiffante", "pourquoi": "Pour hydrater.", "fiche": fid},
+                       {"type": "Produit sans source", "cle": "", "pourquoi": "", "fiche": 0}]}
+    return ch
+
+
+def test_controleur_garde_ce_qui_est_cite_et_retire_le_reste():
+    fid = next(f["id"] for f in SAVOIR if f["sujet"] == "Cheveux crépus")
+    b = {"ouverture": ["Ton visage est ovale."], "chapitres": [{**_chap_trame(fid), "chapitre": "cheveux"}]}
+    g = chapitres.nettoyer_guide(b, CAT, desc("crépus"), {}, autorises={"cheveux": _aut(fid)})
+    c = g["chapitres"][0]
+    assert c["sens"] and c["conseils"]["eviter"] and len(c["routine"]) == 2 and len(c["produits"]) == 1
+    assert c["sources"][0]["id"] == fid and c["sources"][0]["nature"]
+    assert g["controle"]["cheveux"] == {"geste sans fiche": 1, "produit sans fiche": 1}
+
+
+def test_explication_dont_l_extrait_n_est_pas_dans_la_fiche_est_retiree():
+    fid = next(f["id"] for f in SAVOIR if f["sujet"] == "Cheveux crépus")
+    b = {"ouverture": ["Ton visage est ovale."], "chapitres": [{**_chap_trame(fid, faux=True), "chapitre": "cheveux"}]}
+    g = chapitres.nettoyer_guide(b, CAT, desc("crépus"), {}, autorises={"cheveux": _aut(fid)})
+    assert g is None or "cheveux" in g["ecartes"], "plus aucune explication sourcée : le chapitre ne s'affiche pas"
+
+
+def test_conseil_libre_sans_fiche_laisse_sa_place():
+    fid = next(f["id"] for f in SAVOIR if f["sujet"] == "Écrans solaires")
+    ch = _chap_trame(fid)
+    ch.update(premier={"id": "", "nom": "Écran tous les matins", "pourquoi": "Tu as des taches de rousseur.", "fiche": 0},
+              sur={"id": "", "nom": "Crème hydratante", "pourquoi": "Ta peau brille peu.", "fiche": fid},
+              audacieux={"id": "", "nom": "Chapeau l'été", "pourquoi": "Pour l'ombre.", "fiche": fid})
+    b = {"ouverture": ["x"], "chapitres": [{**ch, "chapitre": "peau"}]}
+    c = chapitres.nettoyer_guide(b, CAT, desc(), {}, autorises={"peau": _aut(fid)})["chapitres"][0]
+    assert c["conseils"]["premier"]["nom"] == "Crème hydratante" and "audacieux" not in c["conseils"]

@@ -42,6 +42,8 @@ def test_texte_de_compatibilite():
 
 
 CAT_COMPLET = [{"id": i, "sujet": "peau", "titre": "t", "texte": "x", "niveau": "A"} for i in (1, 2)]
+import json as _json, os as _os
+SAVOIR = _json.load(open(_os.path.join(_os.path.dirname(__file__), "savoir.json"), encoding="utf-8"))      # la vraie bibliothèque, pour la trame
 
 
 class _Rep:
@@ -139,7 +141,20 @@ def _reponse_guide(system, schema, messages):
     if "ouverture" in schema["properties"]:
         return json.dumps({"ouverture": b["ouverture"]})
     cid = re.search(r"uniquement le chapitre « (\w+) »", consigne_de(messages)).group(1)
-    return json.dumps({"chapitre": {**b["chapitres"][cid], "chapitre": cid}})
+    ch = {**b["chapitres"][cid], "chapitre": cid}
+    if schema["properties"]["chapitre"]["properties"]["sens"]["items"].get("type") == "object":      # trame : citer la première fiche reçue
+        entree = json.loads(messages[0]["content"][0]["text"]); cat = entree.get("catalogue") or []
+        if cat:
+            f = cat[0]; ext = " ".join(f["texte"].split()[:8])
+            cite = lambda t: {"texte": t, "fiche": f["id"], "appui": ext}
+            ch["sens"] = [cite(x) for x in ch["sens"]]; ch["eviter"] = cite(ch["eviter"])
+            for r in ("premier", "sur", "audacieux"):
+                ch[r] = {**ch[r], "fiche": f["id"], "id": ch[r].get("id", ""), "nom": ch[r].get("nom", "")}
+            ch["routine"] = [{**g, "fiche": f["id"]} for g in ch["routine"]]; ch["produits"] = [{**x, "fiche": f["id"], "cle": x.get("cle", ""), "pourquoi": x.get("pourquoi", "")} for x in ch["produits"]]
+            if cid == "cheveux":      # liste reçue = déjà filtrée : choisir dedans
+                ids = [c["id"] for c in entree["listes"]["coupes"]][:3]
+                for r, i in zip(("premier", "sur", "audacieux"), ids): ch[r]["id"] = i
+    return json.dumps({"chapitre": ch})
 
 
 class _ClientGuide(_Client):
@@ -315,11 +330,24 @@ def _photo(couleur=(120, 120, 120)):
     return b.getvalue()
 
 
+def test_trame_le_redacteur_ne_recoit_que_les_fiches_choisies_et_tout_est_cite():
+    import test_chapitres
+    c = _ClientGuide()
+    r = agents.analyser(c, [], SAVOIR, None, styles=test_chapitres.CAT, guide_seul=True)
+    assert "TRAME DU VISAGISTE" in c.appels[-1][0]
+    for (sys_, schema, _), m in zip(c.appels, c.messages_recus):
+        if schema and "chapitre" in schema["properties"]:
+            import json
+            cat = json.loads(m[0]["content"][0]["text"])["catalogue"]
+            assert len(cat) <= agents.cerveau.MAX_FICHES and "atlas" not in json.loads(m[0]["content"][0]["text"])
+    assert r["cerveau"]["cheveux"] and all(ch.get("sources") for ch in r["guide"]["chapitres"])
+
+
 def test_guide_seul_n_appelle_pas_le_conseiller():
     # le nouvel écran n'affiche que la description et le guide : l'appel du conseiller (60 s mesurés le 1/12) ne sert plus
     import test_chapitres
     c = _ClientGuide()
-    r = agents.analyser(c, [], CAT_COMPLET, None, styles=test_chapitres.CAT, guide_seul=True)
+    r = agents.analyser(c, [], SAVOIR, None, styles=test_chapitres.CAT, guide_seul=True)
     assert r["ok"] and r["description"]["cheveux"]["texture"] == "raides"
     assert not [s for _, s, _ in c.appels if s and "visagiste" in s["properties"]], "aucun appel du conseiller"
     assert [x["id"] for x in r["guide"]["chapitres"]][:2] == ["harmonie", "cheveux"]
@@ -337,7 +365,7 @@ def test_sans_guide_seul_le_conseiller_reste_appele():
 def test_cinq_poses_envoyees_et_nommees_a_l_analyste():
     import test_chapitres
     c = _ClientGuide()
-    agents.analyser(c, [_photo()] * 5, CAT_COMPLET, None, styles=test_chapitres.CAT, guide_seul=True,
+    agents.analyser(c, [_photo()] * 5, SAVOIR, None, styles=test_chapitres.CAT, guide_seul=True,
                     vues=["face", "cote", "cote", "menton_leve", "tete_baissee"])
     contenu = next(m for (s, _, _), m in zip(c.appels, c.messages_recus) if s == agents.CONSIGNE_ANALYSTE)[0]["content"]
     assert sum(1 for b in contenu if b.get("type") == "image") == 5
