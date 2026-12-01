@@ -1,1 +1,0 @@
-import"./synthese-Bo_Q92eo.js";
