@@ -56,6 +56,7 @@ image = (
     .add_local_file("serveur-tete/agents.py", "/root/agents.py")
     .add_local_file("serveur-tete/visagiste.py", "/root/visagiste.py")
     .add_local_file("serveur-tete/chapitres.py", "/root/chapitres.py")
+    .add_local_file("serveur-tete/cerveau.py", "/root/cerveau.py")      # trame (1/12) : recherche dans la bibliothèque et contrôle des citations
     .add_local_file("serveur-tete/savoir.json", "/root/savoir.json")
     .add_local_file("serveur-tete/atlas.json", "/root/atlas.json")      # pistes ATLAS de la bibliothèque (exporter_atlas.py, 28/11)
     .add_local_file("serveur-tete/coupes.py", "/root/coupes.py")
