@@ -305,3 +305,61 @@ def test_atlas_va_aux_chapitres_pas_au_conseiller():
     avec = [t for t in textes if "Routine cheveux lavage" in t]
     assert len(avec) == 1 and "uniquement le chapitre « cheveux »" in avec[0]       # le seul appel du chapitre cheveux
     assert sum("Gua sha étapes" in t for t in textes) == 1                           # et le chapitre soins
+
+
+# ---------------------------------------------------------------- 1/12 : guide seul (sans l'appel du conseiller) et cinq poses nommées
+def _photo(couleur=(120, 120, 120)):
+    import io
+    from PIL import Image
+    b = io.BytesIO(); Image.new("RGB", (40, 50), couleur).save(b, "JPEG")
+    return b.getvalue()
+
+
+def test_guide_seul_n_appelle_pas_le_conseiller():
+    # le nouvel écran n'affiche que la description et le guide : l'appel du conseiller (60 s mesurés le 1/12) ne sert plus
+    import test_chapitres
+    c = _ClientGuide()
+    r = agents.analyser(c, [], CAT_COMPLET, None, styles=test_chapitres.CAT, guide_seul=True)
+    assert r["ok"] and r["description"]["cheveux"]["texture"] == "raides"
+    assert not [s for _, s, _ in c.appels if s and "visagiste" in s["properties"]], "aucun appel du conseiller"
+    assert [x["id"] for x in r["guide"]["chapitres"]][:2] == ["harmonie", "cheveux"]
+    assert "conseiller" not in r["temps"] and "guide" in r["temps"]
+    assert r["guide_seul"] is True
+
+
+def test_sans_guide_seul_le_conseiller_reste_appele():
+    import test_chapitres
+    c = _ClientGuide()
+    r = agents.analyser(c, [], CAT_COMPLET, None, styles=test_chapitres.CAT)
+    assert [s for _, s, _ in c.appels if s and "visagiste" in s["properties"]] and "guide_seul" not in r
+
+
+def test_cinq_poses_envoyees_et_nommees_a_l_analyste():
+    import test_chapitres
+    c = _ClientGuide()
+    agents.analyser(c, [_photo()] * 5, CAT_COMPLET, None, styles=test_chapitres.CAT, guide_seul=True,
+                    vues=["face", "cote", "cote", "menton_leve", "tete_baissee"])
+    contenu = next(m for (s, _, _), m in zip(c.appels, c.messages_recus) if s == agents.CONSIGNE_ANALYSTE)[0]["content"]
+    assert sum(1 for b in contenu if b.get("type") == "image") == 5
+    texte = " ".join(b.get("text", "") for b in contenu)
+    assert "photo 4 : menton levé" in texte and "photo 5 : tête baissée" in texte and "photo 1 : face" in texte
+
+
+def test_sans_noms_de_vues_trois_photos_comme_avant():
+    import test_chapitres
+    c = _ClientGuide()
+    agents.analyser(c, [_photo()] * 5, CAT_COMPLET, None, styles=test_chapitres.CAT)
+    contenu = next(m for (s, _, _), m in zip(c.appels, c.messages_recus) if s == agents.CONSIGNE_ANALYSTE)[0]["content"]
+    assert sum(1 for b in contenu if b.get("type") == "image") == 3
+
+
+def test_vue_inconnue_ignoree():
+    assert agents.noms_des_vues(["face", "n'importe quoi", "menton_leve"], 3) == ["face", "autre vue", "menton levé"]
+    assert agents.noms_des_vues(None, 3) is None and agents.noms_des_vues(["face"], 3) is None      # liste incomplète : comme avant
+
+
+def test_analyste_decrit_ce_que_montrent_les_poses_en_plus():
+    p = agents.SCHEMA_ANALYSTE["properties"]
+    assert {"ligne_frontale", "dessus"} <= set(p["cheveux"]["properties"]) and "sous_menton" in p["barbe"]["properties"]
+    assert "menton levé" in agents.CONSIGNE_ANALYSTE and "tête baissée" in agents.CONSIGNE_ANALYSTE
+    assert "jamais de diagnostic" in agents.CONSIGNE_ANALYSTE

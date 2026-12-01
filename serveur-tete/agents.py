@@ -20,20 +20,24 @@ NOMS_ZONES = {"forehead": "front (et cheveux)", "temples": "tempes", "brows": "s
               "cheeks": "joues (peau)", "mouth": "bouche", "chin": "menton (barbe)", "jaw": "mâchoire (rasage)"}
 
 CONSIGNE_ANALYSTE = """Tu es l'analyste visuel d'AVIRSO, une application de visagisme (coiffure, barbe, soin, maquillage, lunettes).
-On te donne trois photos d'une même personne : face, puis chaque côté. Décris son apparence pour qu'un visagiste puisse la conseiller.
+On te donne des photos d'une même personne : face, puis chaque côté ; parfois aussi le menton levé (dessous du menton, cou, ligne de la mâchoire)
+et la tête baissée (dessus du crâne, ligne frontale des cheveux). Décris son apparence pour qu'un visagiste puisse la conseiller.
 
 Règles :
 - Décris seulement ce qui se voit. Si un point ne se voit pas bien (lumière, flou, cadrage), écris « indéterminé ».
 - Aucune note de beauté, aucun défaut, aucun jugement. Les caractéristiques sont décrites, jamais corrigées.
 - Ne devine ni l'origine, ni l'âge, ni le genre, ni une maladie ou un problème de peau médical.
 - Les proportions sont décrites telles qu'on les voit, jamais comparées à un idéal (nombre d'or, trois tiers égaux) : ces canons ne se vérifient pas sur les vrais visages. Une tête penchée fausse les proportions : dans ce cas, écris « indéterminé ».
+- Les photos menton levé et tête baissée servent à décrire ce que la face ne montre pas : le dessous du menton et le cou (poils, contour de la barbe),
+  le dessus de la tête et la ligne frontale (densité visible, épis, raie, repousse). Tu décris ce qui se voit, jamais de diagnostic : pas de mot
+  comme alopécie, calvitie, pelade, folliculite ou dermatite. Sans ces photos, ou si le point ne se voit pas, écris « indéterminé ».
 - Le grain de peau se décrit sans diagnostic : des pores visibles sont normaux, surtout sur le nez et les joues.
 - La carnation et le sous-ton servent au choix des teintes de maquillage : décris-les avec les mots d'un maquilleur.
 - La teinte Monk et la couleur des yeux sont des estimations sur photo : la lumière les fausse, dis-le dans « limites » si l'éclairage est coloré ou faible.
 - Réponds uniquement par un objet JSON valide, sans texte autour, de cette forme :
 {
- "cheveux": {"texture": "raides|ondulés|bouclés|crépus|indéterminé", "type_boucle": "1A à 4C, ou indéterminé", "longueur": "très courts|courts|mi-longs|longs|indéterminé", "coupe": "description courte", "couleur": "description courte", "remarques": "description courte"},
- "barbe": {"presence": "aucune|naissante|courte|moyenne|longue|indéterminé", "description": "forme, densité, contours", "poils_blancs": "oui|non|indéterminé"},
+ "cheveux": {"texture": "raides|ondulés|bouclés|crépus|indéterminé", "type_boucle": "1A à 4C, ou indéterminé", "longueur": "très courts|courts|mi-longs|longs|indéterminé", "coupe": "description courte", "couleur": "description courte", "remarques": "description courte", "ligne_frontale": "forme et netteté de la ligne des cheveux sur le front et les tempes, telle qu'on la voit, ou indéterminé", "dessus": "ce qui se voit du dessus de la tête sur la photo tête baissée (densité visible, épis, raie), ou indéterminé"},
+ "barbe": {"presence": "aucune|naissante|courte|moyenne|longue|indéterminé", "description": "forme, densité, contours", "poils_blancs": "oui|non|indéterminé", "sous_menton": "ce qui se voit sous le menton et sur le cou sur la photo menton levé (poils, contour, zones sans poils), ou indéterminé"},
  "peau": {"carnation": "très claire|claire|moyenne|mate|foncée|très foncée|indéterminé", "teinte_monk": "nombre de 1 (la plus claire) à 10 (la plus foncée) sur l'échelle Monk, estimé sur les photos, ou indéterminé", "sous_ton": "chaud|froid|neutre|olive|indéterminé", "taches_de_rousseur": "aucune|quelques-unes|nombreuses|indéterminé", "rougeurs": "aucune|légères|marquées|indéterminé (la lumière et la chaleur peuvent en créer)", "aspect_visible": "brillance, sécheresse ou taches visibles sur les photos, ou indéterminé", "grain": "pores visibles ou peu visibles et où (nez, joues, front), texture lisse ou irrégulière, ou indéterminé"},
  "yeux": {"couleur": "marron foncé|marron|noisette|vert|gris|bleu|indéterminé", "cils": "courts|moyens|longs, droits ou recourbés, ou indéterminé", "forme": "en amande|ronds|tombants|paupière tombante|sans pli (monolid)|enfoncés|indéterminé"},
  "sourcils": "forme et densité",
@@ -116,8 +120,8 @@ def _obj(props: dict) -> dict:
 
 S = {"type": "string"}
 SCHEMA_ANALYSTE = _obj({
-    "cheveux": _obj({"texture": S, "type_boucle": S, "longueur": S, "coupe": S, "couleur": S, "remarques": S}),
-    "barbe": _obj({"presence": S, "description": S, "poils_blancs": S}),
+    "cheveux": _obj({"texture": S, "type_boucle": S, "longueur": S, "coupe": S, "couleur": S, "remarques": S, "ligne_frontale": S, "dessus": S}),
+    "barbe": _obj({"presence": S, "description": S, "poils_blancs": S, "sous_menton": S}),
     "peau": _obj({"carnation": S, "teinte_monk": S, "sous_ton": S, "taches_de_rousseur": S, "rougeurs": S, "aspect_visible": S, "grain": S}),
     "yeux": _obj({"couleur": S, "cils": S, "forme": S}),
     "sourcils": S,
@@ -239,12 +243,27 @@ def nettoyer(conseil: dict, catalogue: list) -> dict:
     return {"accroche": accroche, "sujets": sujets, "suite": suite, "texte": f"{accroche} {suite}".strip(), "points": points, "selection": selection[:24]}      # texte : anciennes versions de l'app
 
 
-def analyser(client, photos: list, catalogue: list, reponses: dict | None = None, styles: dict | None = None, atlas: list | None = None) -> dict:
+NOMS_VUES = {"face": "face", "cote": "côté", "menton_leve": "menton levé", "tete_baissee": "tête baissée"}
+MAX_VUES = 5
+
+
+def noms_des_vues(vues, n: int) -> list | None:
+    """Noms lisibles des photos, dans l'ordre, ou None si la liste ne couvre pas toutes les photos (alors : trois photos, comme avant)."""
+    if not isinstance(vues, list) or len(vues) < n or n == 0:
+        return None
+    return [NOMS_VUES.get(v, "autre vue") if isinstance(v, str) else "autre vue" for v in vues[:n]]
+
+
+def analyser(client, photos: list, catalogue: list, reponses: dict | None = None, styles: dict | None = None, atlas: list | None = None,
+             guide_seul: bool = False, vues: list | None = None) -> dict:
     """photos : contenu des fichiers (face, puis les côtés). Renvoie la description, l'analyse à afficher, les points et les fiches choisies."""
     import time
     temps, t0, jetons = {}, time.time(), {}
-    vues = [_image(p) for p in photos[:3]]
-    description = _appeler(client, CONSIGNE_ANALYSTE, vues + [{"type": "text", "text": "Voici les photos (face, puis les deux côtés). Décris l'apparence selon la forme demandée."}], 4000, SCHEMA_ANALYSTE, "analyste", jetons)
+    noms = noms_des_vues(vues, min(len(photos), MAX_VUES))
+    images = [_image(p) for p in photos[:MAX_VUES if noms else 3]]
+    legende = ("Voici les photos, dans l'ordre : " + " ; ".join(f"photo {k + 1} : {n}" for k, n in enumerate(noms)) + ". " if noms
+               else "Voici les photos (face, puis les deux côtés). ")
+    description = _appeler(client, CONSIGNE_ANALYSTE, images + [{"type": "text", "text": legende + "Décris l'apparence selon la forme demandée."}], 5000 if noms else 4000, SCHEMA_ANALYSTE, "analyste", jetons)
     temps["analyste"] = round(time.time() - t0, 1)
     cat = [{"id": f["id"], "sujet": f["sujet"], "titre": f["titre"], "texte": f["texte"][:400], "niveau": f["niveau"], "nature": f.get("nature", ""), "releve": f.get("releve", "")} for f in catalogue]
     entree = {"description": description, "reponses": reponses or {}, "catalogue": cat}
@@ -273,13 +292,15 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
         a_rediger = [c for c in chapitres.ORDRE if chapitres.attendu(c, description, reponses)]
         t1 = time.time()
         with ThreadPoolExecutor(2 + len(a_rediger)) as pool:
-            f_conseil = pool.submit(_appeler, client, consigne, texte, budget, schema, "conseiller", jetons)
+            # guide seul (1/12) : l'écran actuel n'affiche que la description et le guide ; l'appel du conseiller n'est pas lancé
+            f_conseil = None if guide_seul else pool.submit(_appeler, client, consigne, texte, budget, schema, "conseiller", jetons)
             f_ouv = pool.submit(_appeler, client, systeme_guide, donnees({"description": description, "reponses": reponses or {}}, CONSIGNE_OUVERTURE_SEULE),
                                 1500, chapitres.SCHEMA_OUVERTURE, "ouverture", jetons)
             f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(chapitres.entree_du_chapitre({**entree, "atlas": entree_atlas}, c), CONSIGNE_CHAPITRE_SEUL.format(c=c)),
                                      4000, chapitres.schema_chapitre(styles), f"chapitre {c}", jetons) for c in a_rediger}
-            brut = f_conseil.result()
-            temps["conseiller"] = round(time.time() - t1, 1)
+            brut = f_conseil.result() if f_conseil else None
+            if f_conseil:
+                temps["conseiller"] = round(time.time() - t1, 1)
             echecs, liste = {}, []
             for c, f in f_chap.items():
                 try:
@@ -293,10 +314,11 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
                 brut_guide, erreur_guide = None, f"{type(e).__name__}: {str(e)[:160]}"
                 print(f"guide en échec : {erreur_guide}", flush=True)
             temps["guide"] = round(time.time() - t1, 1)
-    conseil = nettoyer(brut, catalogue)
+    conseil = nettoyer(brut, catalogue) if brut is not None else {"guide_seul": True}
     if styles:
         ch = description.get("cheveux")
-        conseil["visagiste"] = visagiste.nettoyer_visagiste(brut.get("visagiste"), styles, {f["id"] for f in catalogue}, ch.get("texture", "") if isinstance(ch, dict) else "")
+        if brut is not None:
+            conseil["visagiste"] = visagiste.nettoyer_visagiste(brut.get("visagiste"), styles, {f["id"] for f in catalogue}, ch.get("texture", "") if isinstance(ch, dict) else "")
         conseil["guide"] = chapitres.nettoyer_guide(brut_guide, styles, description, reponses, echecs)
         if conseil["guide"] is None:
             conseil["guide_erreur"] = erreur_guide or "rejeté au nettoyage"

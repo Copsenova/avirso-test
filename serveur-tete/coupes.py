@@ -82,3 +82,37 @@ def valider_demande(coupe: str | None, couleur: str | None) -> tuple[str | None,
     if coupe is not None and coupe not in COUPES:
         raise ValueError(f"coupe inconnue : {coupe}")
     return coupe, (couleur if couleur in COULEURS else None)
+
+
+# ---------------------------------------------------------------- portrait studio (1/12) : la photo de la personne, éclairée comme en studio
+# Une seule retouche de la photo de face : lumière, vêtement et fond. Le visage, les cheveux, la pose et le cadrage restent ceux de la photo,
+# pour que les repères posés sur la photo d'origine (zones, contours) restent justes. Le fond est uni : le détourage se fait dans le téléphone.
+def consigne_portrait() -> str:
+    return ("Relight this photo as a high-end editorial studio portrait: soft large key light from the upper left, gentle fill light, "
+            "subtle rim light on the hair and shoulders, clean natural skin tones, sharp focus, shot on an 85mm lens. "
+            "Replace the background with a plain uniform light grey seamless studio backdrop. Replace the clothing with a plain dark crew-neck top. "
+            "Same person, same face, same facial structure, eyes, eyebrows, nose, lips, skin tone and skin marks; do not beautify, do not smooth the skin, "
+            "do not change the features or the age. Same hair, same hairline, same hair length and texture, same facial hair. "
+            "Same expression, same head position, same pose, same framing and same scale as the original photo. Photorealistic, natural skin texture.")
+
+
+def portrait(editer, photos: list) -> dict:
+    """Portrait studio de la photo de face (les autres photos ne servent pas). Renvoie l'image en WebP base64. Rien n'est gardé."""
+    import base64, io, time
+    if not photos:
+        return {"ok": True, "reveil": True}
+    t0 = time.time()
+    try:
+        from PIL import Image, ImageOps
+        try:
+            from pillow_heif import register_heif_opener
+            register_heif_opener()
+        except Exception:
+            pass
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(photos[0]))).convert("RGB")
+        im.thumbnail((1024, 1024))
+        sortie = editer([im], consigne_portrait())
+        f = io.BytesIO(); sortie.save(f, "WEBP", quality=92)
+        return {"ok": True, "face": base64.b64encode(f.getvalue()).decode(), "largeur": sortie.size[0], "hauteur": sortie.size[1], "secondes": round(time.time() - t0, 1)}
+    except Exception as e:
+        return {"ok": False, "erreur": "le portrait a échoué", "detail": f"{type(e).__name__}: {str(e)[:300]}"}

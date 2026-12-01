@@ -107,3 +107,36 @@ def test_descriptions_texturees_verifiees_en_image():
     """Descriptions retenues après essai en image le 30/11 : les twists ne sortent plus en tresses, les tresses restent collées au crâne."""
     assert "two strands wound around each other" in COUPES["twists"] and "8 cm" in COUPES["twists"]
     assert "flat and tight against the scalp" in COUPES["tresses"] and "no hanging braids" in COUPES["tresses"]
+
+
+# ---------------------------------------------------------------- 1/12 : portrait studio de la personne (même visage, même cadrage)
+def test_consigne_portrait_garde_la_personne_et_le_cadrage():
+    from coupes import consigne_portrait
+    t = consigne_portrait().lower()
+    assert "same person" in t and "do not beautify" in t
+    assert "same hair" in t and "same facial hair" in t
+    assert "same framing" in t and "same head position" in t      # les repères du visage posés sur la photo d'origine doivent rester justes
+    assert "plain" in t and "background" in t                     # fond uni : le détourage se fait dans le téléphone
+
+
+def test_portrait_retouche_la_face_seule():
+    import base64, io
+    from PIL import Image
+    from coupes import portrait, consigne_portrait
+    b = io.BytesIO(); Image.new("RGB", (2000, 1500), (90, 90, 90)).save(b, "JPEG")
+    vus = []
+    def editer(images, texte):
+        vus.append((images, texte)); return images[0]
+    r = portrait(editer, [b.getvalue(), b.getvalue()])
+    assert r["ok"] and len(vus) == 1 and len(vus[0][0]) == 1 and vus[0][1] == consigne_portrait()
+    assert max(vus[0][0][0].size) == 1024
+    assert Image.open(io.BytesIO(base64.b64decode(r["face"]))).format == "WEBP" and "secondes" in r
+
+
+def test_portrait_sans_photo_est_un_reveil_et_une_panne_ne_fuit_rien():
+    from coupes import portrait
+    assert portrait(lambda i, t: None, []) == {"ok": True, "reveil": True}
+    def casse(i, t):
+        raise RuntimeError("x" * 900)
+    r = portrait(casse, [b"pas une image"])
+    assert r["ok"] is False and r["erreur"] == "le portrait a échoué" and len(r["detail"]) < 400

@@ -141,6 +141,14 @@ class Retoucheur:
         """photos : [face, trois-quarts...]. Renvoie la face retouchée puis les autres vues (WebP base64)."""
         return _retoucher(self._editer, photos, coupe, couleur, barbe, texture_barbe, couleur_barbe, lunettes, glabre)
 
+    @modal.method()
+    def portrait(self, photos: list[bytes]) -> dict:
+        """Portrait studio de la photo de face (1/12) : même personne, même cadrage ; lumière, vêtement et fond de studio. Rien n'est gardé."""
+        import sys
+        sys.path.insert(0, "/root")
+        from coupes import portrait
+        return portrait(self._editer, photos)
+
 
 def _retoucher(editer, photos: list[bytes], coupe, couleur, barbe, texture_barbe, couleur_barbe, lunettes=None, glabre=False) -> dict:
     """Essai d'un style sur les photos de la personne (face puis trois-quarts, chacune retouchée seule)."""
@@ -276,7 +284,7 @@ def fabriquer(photos: list[bytes], cote: int = 960) -> dict:
 
 
 @app.function(timeout=600, max_containers=4, secrets=SECRETS)      # 199 s mesurés à chaud le 27/11 : marge
-def analyser_photos(photos: list[bytes], reponses: dict | None = None) -> dict:
+def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seul: bool = False, vues: list | None = None) -> dict:
     """Analyste, chercheur et conseiller : description de l'apparence, choix des fiches sourcées, analyse à afficher. Rien n'est gardé."""
     import json, sys, time
     sys.path.insert(0, "/root")
@@ -284,7 +292,8 @@ def analyser_photos(photos: list[bytes], reponses: dict | None = None) -> dict:
     try:
         import anthropic, agents
         r = agents.analyser(anthropic.Anthropic(), photos, json.load(open("/root/savoir.json", encoding="utf-8")), reponses,
-                            styles=json.load(open("/root/catalogue.json", encoding="utf-8")), atlas=json.load(open("/root/atlas.json", encoding="utf-8")))
+                            styles=json.load(open("/root/catalogue.json", encoding="utf-8")), atlas=json.load(open("/root/atlas.json", encoding="utf-8")),
+                            guide_seul=guide_seul, vues=vues)
         r["secondes"] = round(time.time() - t0, 1)
         return r
     except Exception as e:
@@ -303,7 +312,7 @@ def site():
 
     @web.get("/")
     def accueil():
-        return {"service": "avirso-tete", "etat": "en marche", "analyse": AVEC_ANALYSE}
+        return {"service": "avirso-tete", "etat": "en marche", "analyse": AVEC_ANALYSE, "portrait": True, "guide_seul": True}
 
     @web.post("/reveil")
     async def reveil():
@@ -334,7 +343,7 @@ def site():
         return {"id": appel.object_id}
 
     @web.post("/analyses")
-    async def creer_analyse(photos: list[UploadFile] = File(...), reponses: str = Form("{}")):
+    async def creer_analyse(photos: list[UploadFile] = File(...), reponses: str = Form("{}"), guide_seul: str = Form(""), vues: str = Form("")):
         import json
         if not AVEC_ANALYSE:
             raise HTTPException(503, "analyse pas encore activée")
@@ -355,7 +364,11 @@ def site():
         permis = {"valeur", "coupe", "barbe", "peau", "maquillage", "lunettes", "decouvrir"}
         rep = {"objectifs": [o for o in rep.get("objectifs", []) if isinstance(o, str) and o in permis][:7],
                "message": rep.get("message", "")[:300] if isinstance(rep.get("message"), str) else ""}
-        appel = await analyser_photos.spawn.aio(contenus, rep)
+        # vues : nom de chaque photo, dans une liste fermée (face, cote, menton_leve, tete_baissee) ; sans elle, trois photos comme avant
+        noms = [v for v in vues.split(",")][:MAX_PHOTOS] if vues else None
+        if noms and (len(noms) != len(contenus) or any(v not in ("face", "cote", "menton_leve", "tete_baissee") for v in noms)):
+            raise HTTPException(400, "vues inconnues ou en nombre différent des photos")
+        appel = await analyser_photos.spawn.aio(contenus, rep, guide_seul == "1", noms)
         return {"id": appel.object_id}
 
     @web.post("/coupes")
@@ -384,6 +397,20 @@ def site():
             contenus.append(c)
         appel = await (PortraitRelief() if ESSAI_ANCIEN else Retoucheur()).retoucher.spawn.aio(contenus, coupe, teinte, barbe, texture_barbe, couleur_barbe, lunettes, glabre == "1")      # serveur rapide (instantané)
         return {"id": appel.object_id}
+
+    @web.post("/portraits")
+    async def creer_portrait(photos: list[UploadFile] = File(...)):
+        if len(photos) != 1:
+            raise HTTPException(400, "envoyez la photo de face seule")
+        c = await photos[0].read()
+        if len(c) > MAX_OCTETS:
+            raise HTTPException(413, "photo trop lourde (12 Mo au plus)")
+        appel = await Retoucheur().portrait.spawn.aio([c])
+        return {"id": appel.object_id}
+
+    @web.get("/portraits/{ident}")
+    async def lire_portrait(ident: str):
+        return await lire(ident)
 
     @web.get("/coupes/{ident}")
     async def lire_coupe(ident: str):
