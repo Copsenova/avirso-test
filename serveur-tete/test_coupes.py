@@ -105,8 +105,19 @@ def test_essai_firered_sans_accelerateur():
 
 def test_descriptions_texturees_verifiees_en_image():
     """Descriptions retenues après essai en image le 30/11 : les twists ne sortent plus en tresses, les tresses restent collées au crâne."""
-    assert "two strands wound around each other" in COUPES["twists"] and "8 cm" in COUPES["twists"]
+    assert "two strands wound around each other" in COUPES["twists"] and "not dreadlocks" in COUPES["twists"]
     assert "flat and tight against the scalp" in COUPES["tresses"] and "no hanging braids" in COUPES["tresses"]
+
+
+def test_descriptions_afro_validees_le_1_12():
+    """1/12, essais en mode studio sur une vraie photo : ces descriptions donnent le style demandé (les anciennes donnaient des locks ou rien)."""
+    import json, os
+    m = json.load(open(os.path.join(os.path.dirname(__file__), "essais", "descriptions_validees_2026-12-01.json"), encoding="utf-8"))
+    assert len(m) == 9
+    for cid, d in m.items():
+        assert COUPES[cid] == d
+    assert "small tight round knot" in COUPES["bantu_knots"]
+    assert "not dreadlocks" in COUPES["vanilles_mi_longues"]
 
 
 # ---------------------------------------------------------------- 1/12 : portrait studio de la personne (même visage, même cadrage)
