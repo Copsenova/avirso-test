@@ -1,1 +1,0 @@
-import"./synthese-D7TXl7oG.js";

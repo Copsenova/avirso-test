@@ -1,0 +1,1 @@
+import"./synthese-CX3Ae-WR.js";
