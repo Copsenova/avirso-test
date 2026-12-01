@@ -183,7 +183,7 @@ def test_essai_en_plus_grande_definition():
     assert COTE_ESSAI == 1360
 
 
-def test_dimensions_de_sortie_plus_grandes():
+def test_dimensions_de_sortie_plus_grandes():      # fonction gardée pour mémoire : non utilisée (ressemblance moins bonne à 1,6 Mpx, essai du 1/12)
     # 1/12 soir : le modèle rendait ~1 Mpx (896 x 1184) quelle que soit l'entrée ; on lui demande ~1,6 Mpx au même format, en multiples de 32
     from coupes import dimensions_sortie
     w, h = dimensions_sortie(1020, 1360)
