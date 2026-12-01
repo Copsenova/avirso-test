@@ -34,13 +34,20 @@ GARDE = ("keep the face, skin, eyebrows, lighting and background unchanged; "
          "same person, same expression, photorealistic, natural texture")
 
 
+# coupe demandée sur le portrait de studio (1/12) : une seule retouche de la vraie photo fait la coupe et la lumière
+STUDIO = ("relight the photo as a high-end editorial studio portrait (soft large key light from the upper left, gentle fill, subtle rim light on the hair "
+          "and shoulders), replace the background with a plain uniform light grey seamless studio backdrop, and replace the clothing with a plain dark crew-neck top")
+GARDE_STUDIO = ("keep the face shape, eyes, eyebrows, nose and lips unchanged, same skin tone and complexion (do not lighten or darken the skin), "
+                "same freckles and skin marks; same person, same expression, do not beautify, photorealistic, natural texture")
+
+
 # une coupe qui nomme sa texture (afro, boucles, lisse…) la garde ; les autres se dessinent sur la texture de la personne (vraies photos du 28/11)
 TEXTURE_DANS_LA_COUPE = re.compile(r"straight|curl|coil|afro|twist|braid|wave|lock|dread|slick|glossy|shav|bald|buzz|clipped", re.I)
 
 
 def consigne(coupe: str | None, couleur: str | None, vue: str, barbe: str | None = None,
-             texture_barbe: str | None = None, couleur_barbe: str | None = None, lunettes: str | None = None, glabre: bool = False) -> str:
-    """Consigne anglaise. vue : "face" ou "trois_quarts" (chaque photo est retouchée seule, sans image de référence)."""
+             texture_barbe: str | None = None, couleur_barbe: str | None = None, lunettes: str | None = None, glabre: bool = False, studio: bool = False) -> str:
+    """Consigne anglaise. studio : la même retouche pose aussi la lumière, le vêtement et le fond du portrait de studio. vue : "face" ou "trois_quarts" (chaque photo est retouchée seule, sans image de référence)."""
     if coupe is not None and coupe not in COUPES:
         raise ValueError(f"coupe inconnue : {coupe}")
     if barbe is not None and barbe not in BARBES:
@@ -51,7 +58,7 @@ def consigne(coupe: str | None, couleur: str | None, vue: str, barbe: str | None
         raise ValueError("rien à changer")
     if vue not in ("face", "trois_quarts"):
         raise ValueError(f"vue inconnue : {vue}")
-    changer, garder = [], [GARDE]
+    changer, garder = [], [GARDE_STUDIO if studio else GARDE]
     teinte = COULEURS.get(couleur) if couleur else None
     if coupe:
         texture = "" if TEXTURE_DANS_LA_COUPE.search(COUPES[coupe]) else ", keeping the person's natural hair texture (same curl or wave pattern)"
@@ -72,6 +79,9 @@ def consigne(coupe: str | None, couleur: str | None, vue: str, barbe: str | None
     if lunettes:
         changer.append(f"add a pair of {LUNETTES[lunettes]} eyeglasses with thin frames and clear lenses, resting naturally on the nose")
     angle = "keep the same three-quarter head angle and pose as the photo" if vue == "trois_quarts" else "keep the same head pose"
+    if studio:
+        changer.append(STUDIO)
+        angle += ", same camera distance, same head size in the frame, same framing as the original photo"
     texte = " and ".join(changer)
     return f"{texte[0].upper()}{texte[1:]}. {'; '.join(garder)}; {angle}."
 

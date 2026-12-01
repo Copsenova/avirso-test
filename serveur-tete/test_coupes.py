@@ -142,3 +142,16 @@ def test_portrait_sans_photo_est_un_reveil_et_une_panne_ne_fuit_rien():
         raise RuntimeError("x" * 900)
     r = portrait(casse, [b"pas une image"])
     assert r["ok"] is False and r["erreur"] == "le portrait a échoué" and len(r["detail"]) < 400
+
+
+def test_coupe_en_studio_en_une_seule_retouche():
+    # 1/12 : une coupe redessinée sur le portrait déjà fabriqué se couvrait de traits (retouche d'une retouche) ; coupe et lumière de studio partent ensemble, sur la vraie photo
+    t = consigne("afro", None, "face", studio=True)
+    assert t.startswith("Change the hairstyle to") and "studio" in t and "plain uniform light grey" in t and "plain dark crew-neck top" in t
+    assert "lighting and background unchanged" not in t
+    assert "same skin tone" in t and "do not lighten or darken the skin" in t and "same framing" in t
+    assert "keep the facial hair exactly as it is" in t
+
+
+def test_sans_studio_la_consigne_ne_change_pas():
+    assert consigne("afro", None, "face") == consigne("afro", None, "face", studio=False) and GARDE in consigne("afro", None, "face")
