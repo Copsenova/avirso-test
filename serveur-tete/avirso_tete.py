@@ -142,12 +142,12 @@ class Retoucheur:
         return _retoucher(self._editer, photos, coupe, couleur, barbe, texture_barbe, couleur_barbe, lunettes, glabre)
 
     @modal.method()
-    def portrait(self, photos: list[bytes]) -> dict:
+    def portrait(self, photos: list[bytes], texte: str | None = None) -> dict:
         """Portrait studio de la photo de face (1/12) : même personne, même cadrage ; lumière, vêtement et fond de studio. Rien n'est gardé."""
         import sys
         sys.path.insert(0, "/root")
         from coupes import portrait
-        return portrait(self._editer, photos)
+        return portrait(self._editer, photos, texte)
 
 
 def _retoucher(editer, photos: list[bytes], coupe, couleur, barbe, texture_barbe, couleur_barbe, lunettes=None, glabre=False) -> dict:
@@ -476,4 +476,26 @@ def essai_coupes(photos: str, demandes: str = '[{"coupe": "degrade"}]', dossier:
     contenus = [open(p, "rb").read() for p in photos.split(",")]
     import json
     appel = essai_coupes_distant.spawn(contenus, json.loads(demandes), dossier)
+    print("essai lancé :", appel.object_id)
+
+
+@app.function(image=image_coupe, volumes={"/essais": essais}, timeout=3600)
+def essai_portraits_distant(contenu: bytes, consignes: dict, dossier: str) -> None:
+    """Réglage du portrait studio : plusieurs consignes sur la même photo, résultats dans le volume avirso-essais (à effacer après lecture)."""
+    import base64, os
+    os.makedirs(f"/essais/{dossier}", exist_ok=True); journal = []
+    r = Retoucheur()
+    for nom, texte in consignes.items():
+        res = r.portrait.remote([contenu], texte or None)
+        journal.append(f"{nom} : {res.get('secondes')} s {res.get('largeur')}x{res.get('hauteur')}" if res.get("ok") else f"{nom} ÉCHEC {str(res)[:300]}")
+        if res.get("ok"):
+            open(f"/essais/{dossier}/{nom}.webp", "wb").write(base64.b64decode(res["face"]))
+        open(f"/essais/{dossier}/journal.txt", "w").write("\n".join(journal + ["FIN" if nom == list(consignes)[-1] else ""])); essais.commit()
+
+
+@app.local_entrypoint()
+def essai_portraits(photo: str, consignes: str, dossier: str = "portraits"):
+    """modal run --detach serveur-tete/avirso_tete.py::essai_portraits --photo face.jpg --consignes consignes.json"""
+    import json
+    appel = essai_portraits_distant.spawn(open(photo, "rb").read(), json.load(open(consignes, encoding="utf-8")), dossier)
     print("essai lancé :", appel.object_id)

@@ -96,7 +96,7 @@ def consigne_portrait() -> str:
             "Same expression, same head position, same pose, same framing and same scale as the original photo. Photorealistic, natural skin texture.")
 
 
-def portrait(editer, photos: list) -> dict:
+def portrait(editer, photos: list, texte: str | None = None) -> dict:
     """Portrait studio de la photo de face (les autres photos ne servent pas). Renvoie l'image en WebP base64. Rien n'est gardé."""
     import base64, io, time
     if not photos:
@@ -111,7 +111,7 @@ def portrait(editer, photos: list) -> dict:
             pass
         im = ImageOps.exif_transpose(Image.open(io.BytesIO(photos[0]))).convert("RGB")
         im.thumbnail((1024, 1024))
-        sortie = editer([im], consigne_portrait())
+        sortie = editer([im], texte or consigne_portrait())
         f = io.BytesIO(); sortie.save(f, "WEBP", quality=92)
         return {"ok": True, "face": base64.b64encode(f.getvalue()).decode(), "largeur": sortie.size[0], "hauteur": sortie.size[1], "secondes": round(time.time() - t0, 1)}
     except Exception as e:

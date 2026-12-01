@@ -131,6 +131,8 @@ def test_portrait_retouche_la_face_seule():
     assert r["ok"] and len(vus) == 1 and len(vus[0][0]) == 1 and vus[0][1] == consigne_portrait()
     assert max(vus[0][0][0].size) == 1024
     assert Image.open(io.BytesIO(base64.b64decode(r["face"]))).format == "WEBP" and "secondes" in r
+    portrait(editer, [b.getvalue()], "autre consigne d'essai")      # essais de réglage : la consigne peut être fournie
+    assert vus[-1][1] == "autre consigne d'essai"
 
 
 def test_portrait_sans_photo_est_un_reveil_et_une_panne_ne_fuit_rien():
