@@ -1,0 +1,1 @@
+export{m as FaceLandmarker}from"./vision_bundle-BxcY8zL4.js";
