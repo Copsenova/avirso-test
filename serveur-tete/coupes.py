@@ -35,8 +35,8 @@ GARDE = ("keep the face, skin, eyebrows, lighting and background unchanged; "
 
 
 # coupe demandée sur le portrait de studio (1/12) : une seule retouche de la vraie photo fait la coupe et la lumière
-STUDIO = ("relight the photo as a high-end editorial studio portrait (soft large key light from the upper left, gentle fill, subtle rim light on the hair "
-          "and shoulders), replace the background with a plain uniform light grey seamless studio backdrop, and replace the clothing with a plain dark crew-neck top")
+STUDIO = ("Lighting: high-end editorial studio portrait, soft large key light from the upper left, gentle fill, subtle rim light on the hair and shoulders. "
+          "Background: plain uniform light grey seamless studio backdrop. Clothing: plain dark crew-neck top.")
 GARDE_STUDIO = ("keep the face shape, eyes, eyebrows, nose and lips unchanged, same skin tone and complexion (do not lighten or darken the skin), "
                 "same freckles and skin marks; same person, same expression, do not beautify, photorealistic, natural texture")
 
@@ -59,12 +59,15 @@ def consigne(coupe: str | None, couleur: str | None, vue: str, barbe: str | None
     if vue not in ("face", "trois_quarts"):
         raise ValueError(f"vue inconnue : {vue}")
     changer, garder = [], [GARDE_STUDIO if studio else GARDE]
+    parties = {}      # studio : chaque changement sous son nom, dans la forme de consigne qui a fait ses preuves pour le portrait
     teinte = COULEURS.get(couleur) if couleur else None
     if coupe:
         texture = "" if TEXTURE_DANS_LA_COUPE.search(COUPES[coupe]) else ", keeping the person's natural hair texture (same curl or wave pattern)"
         changer.append(f"change the hairstyle to {COUPES[coupe]}{texture}" + (f", hair color {teinte}" if teinte else ""))
+        parties["hairstyle"] = f"{COUPES[coupe]}{texture}" + (f", hair color {teinte}" if teinte else "")
     elif teinte:
         changer.append(f"keep the same haircut but dye the hair {teinte}")
+        parties["hair color"] = f"same haircut, hair dyed {teinte}"
     else:
         garder.append("keep the hair unchanged")
     if barbe or texture_barbe in TEXTURES_BARBE or couleur_barbe in COULEURS_BARBE:
@@ -72,16 +75,20 @@ def consigne(coupe: str | None, couleur: str | None, vue: str, barbe: str | None
         tx = f", {TEXTURES_BARBE[texture_barbe]}" if texture_barbe in TEXTURES_BARBE else ""
         cb = f", beard color {COULEURS_BARBE[couleur_barbe]}" if couleur_barbe in COULEURS_BARBE else ""
         changer.append(f"change the facial hair to {style}{tx}{cb}")
+        parties["facial hair"] = f"{style}{tx}{cb}"
     elif glabre:      # visage sans barbe : le dire, sinon le modèle en ajoute une (essais démo du 28/11)
         garder.append("the person is clean-shaven: keep a smooth clean-shaven face, no beard, no moustache, no stubble")
     else:
         garder.append("keep the facial hair exactly as it is, do not add or remove any facial hair")
     if lunettes:
         changer.append(f"add a pair of {LUNETTES[lunettes]} eyeglasses with thin frames and clear lenses, resting naturally on the nose")
+        parties["glasses"] = f"a pair of {LUNETTES[lunettes]} eyeglasses with thin frames and clear lenses, resting naturally on the nose"
     angle = "keep the same three-quarter head angle and pose as the photo" if vue == "trois_quarts" else "keep the same head pose"
     if studio:
-        changer.append(STUDIO)
-        angle += ", same camera distance, same head size in the frame, same framing as the original photo"
+        noms = [f"the {n}" for n in parties] + ["the lighting", "the background", "the clothing"]
+        detail = " ".join(f"{n[0].upper()}{n[1:]}: {d}." for n, d in parties.items())
+        return (f"Change only {', '.join(noms[:-1])} and {noms[-1]} of this photo. {detail} {STUDIO} Everything else stays exactly as in the photo: "
+                f"{'; '.join(garder)}; {angle}, same camera distance, same head size in the frame, same framing as the original photo.")
     texte = " and ".join(changer)
     return f"{texte[0].upper()}{texte[1:]}. {'; '.join(garder)}; {angle}."
 
