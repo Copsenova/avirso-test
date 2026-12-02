@@ -546,6 +546,38 @@ def _source_de_sante(e: dict, registre: dict = None) -> bool:
     return bool(_SOURCE_SANTE.search(champs))
 
 
+# Un avertissement réglementaire et un résultat d'étude ne se qualifient pas pareil : une autorité
+# sanitaire qui met en garde ne publie pas une étude, et exiger d'elle une méthodologie expérimentale
+# est une faute de catégorie. Son avertissement ne devient pas pour autant une preuve d'efficacité.
+NIVEAUX_REGLEMENTAIRES = {"autorité sanitaire", "santé publique"}
+_MISE_EN_GARDE = re.compile(r"limiter|[eé]viter|ne pas|interdit|restriction|recommande|prot[eé]ger|"
+                            r"pr[eé]caution|mise en garde|avertis|danger|ne doit", re.I)
+
+
+def type_affirmation(e: dict, registre: dict = None) -> str:
+    """avertissement_reglementaire, resultat_etude, recommandation_professionnelle, description…
+    Déduit de l'éditeur ET du propos. N'invente rien."""
+    src = _prem(e, CHAMPS_SOURCE)
+    reg = (registre or {}).get(src) or {}
+    niveau = (_prem(e, ["niveau", "evidence_level"]) or str(reg.get("niveau") or "")).strip().lower()
+    texte = _prem(e, CHAMPS_TEXTE)
+    if niveau in NIVEAUX_REGLEMENTAIRES:
+        # Une autorité sanitaire met en garde, ou informe. Dans les deux cas elle ne publie pas une
+        # étude : aucune méthodologie expérimentale à exiger d'elle. Et son propos ne devient pas pour
+        # autant une preuve d'efficacité : la mention affichée reste « recommandation de santé ».
+        return "avertissement_reglementaire" if _MISE_EN_GARDE.search(texte) else "information_autorite_sanitaire"
+    if niveau == "étude":
+        return "resultat_etude"
+    cat = categorie(e)
+    if cat == "medicale":
+        return "recommandation_medicale"
+    if cat in ("professionnelle", "technique"):
+        return "recommandation_professionnelle"
+    if cat == "scientifique":
+        return "resultat_etude"
+    return "description"
+
+
 def qualifier(e: dict, registre: dict = None) -> dict:
     """La connaissance est-elle qualifiée POUR SA NATURE ? Rend la catégorie, ce qui manque, le niveau
     d'origine conservé, et la suffisance. Qualifier n'est pas valider."""
@@ -562,7 +594,10 @@ def qualifier(e: dict, registre: dict = None) -> dict:
     if sante and not _source_de_sante(e, registre):
         manque.append("source de santé (le contenu touche à la sécurité)")
 
-    if cat == "scientifique":
+    ta = type_affirmation(e, registre)
+    if ta in ("avertissement_reglementaire", "information_autorite_sanitaire"):
+        pass                       # une autorité sanitaire ne publie pas une étude : rien à exiger de tel
+    elif cat == "scientifique":
         if not _prem(e, ["methodologie", "methode", "protocole"]).strip():
             manque.append("méthodologie déclarée")
     elif cat == "medicale":
