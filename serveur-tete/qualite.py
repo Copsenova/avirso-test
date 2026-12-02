@@ -787,8 +787,167 @@ def _fiche_de(ident, catalogue) -> dict | None:
     return None
 
 
+# ============================================================================
+# Lot 1F §3 — la faille d'applicabilité.
+#
+# Une affirmation peut être EXACTE et pourtant INAPPLICABLE à la personne. Le contrôle précédent
+# comparait les mots d'une condition au profil : « cheveux bouclés » et « cheveux raides » partagent
+# la racine « cheveu », donc la condition passait. C'était une couverture lexicale, pas un contrôle.
+#
+# CE QUE CE CONTRÔLE FAIT. Il sépare les huit rôles, et exige de chaque CONDITION ajoutée par un
+# agent deux choses distinctes : qu'elle soit DOCUMENTÉE dans une fiche citée, et qu'une OBSERVATION
+# du dossier la rende COMPATIBLE. Une condition inconnue, contradictoire ou non documentée suspend
+# le conseil : elle ne le fait pas passer par défaut.
+#
+# CE QU'IL NE FAIT PAS, et qu'il ne prétend pas faire. Il ne comprend pas le sens d'une phrase.
+# Quelques expressions régulières ne résolvent pas la compréhension sémantique : ce contrôle est
+# STRUCTUREL. Il vérifie qu'une condition est adossée à un document et à une observation nommée ;
+# il ne juge pas si la phrase est vraie. Ce jugement reste humain, et le lot 1E l'a déjà montré sur
+# un cas qu'aucune règle ne rattrape.
+# ============================================================================
+
+# Les huit rôles du §3. Chacun a sa provenance propre ; les mélanger est précisément la faille.
+ROLES = ("connaissance_generale", "observation_personnelle", "condition_application",
+         "besoin", "recommandation", "exclusions", "precautions", "limites")
+
+# Provenance légitime de chaque rôle. Un rôle servi par la mauvaise source est refusé.
+PROVENANCE_ROLE = {
+    "connaissance_generale": "fiche documentaire citée",
+    "observation_personnelle": "observation du dossier, avec son statut",
+    "condition_application": "fiche documentaire citée ET observation compatible",
+    "besoin": "déclaration de la personne ou observation confirmée",
+    "recommandation": "connaissance générale + condition satisfaite + besoin",
+    "exclusions": "fiche documentaire citée",
+    "precautions": "fiche documentaire citée",
+    "limites": "conditions de la prise de vue ou limite déclarée par la source",
+}
+
+# Antonymes de texture, de longueur et d'état : ce qui rend une observation CONTRADICTOIRE avec une
+# condition, et non simplement différente. Liste courte, explicite et testée ; elle ne prétend pas
+# couvrir la langue.
+CONTRAIRES = (
+    ({"boucle", "boucles", "bouclee", "bouclees", "ondule", "ondulee", "frise", "frisee",
+      "crepu", "crepue", "crepus"}, {"raide", "raides", "lisse", "lisses", "defrise", "defrisee"}),
+    ({"sec", "seche", "seches", "deshydrate"}, {"gras", "grasse", "grasses"}),
+    ({"court", "courts", "courte", "rase", "rasee"}, {"long", "longs", "longue", "longues"}),
+    ({"fin", "fins", "fine", "fines"}, {"epais", "epaisse", "epaisses", "gros"}),
+    ({"colore", "coloree", "decolore", "decoloree", "defrise", "permanente"}, {"vierge", "naturel", "naturels", "naturelle"}),
+    ({"sensible", "reactive", "irritee", "irrite"}, {"tolerante", "resistante"}),
+)
+
+
+def _sansaccent(t: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", (t or "").lower())
+                   if unicodedata.category(c) != "Mn")
+
+
+def _jetons(t: str) -> set:
+    return set(re.findall(r"[a-z0-9]{3,}", _sansaccent(t)))
+
+
+def contradiction_observee(condition: str, valeurs: str) -> str:
+    """La condition et ce qui est observé sont-ils CONTRAIRES ? Rend le couple, sinon chaîne vide."""
+    jc, jv = _jetons(condition), _jetons(valeurs)
+    for a, b in CONTRAIRES:
+        if (jc & a) and (jv & b):
+            return "%s / %s" % (sorted(jc & a)[0], sorted(jv & b)[0])
+        if (jc & b) and (jv & a):
+            return "%s / %s" % (sorted(jc & b)[0], sorted(jv & a)[0])
+    return ""
+
+
+def _observations(observations) -> list:
+    """Rend la liste des observations, quelle que soit la forme reçue. Aucune n'est inventée."""
+    if not observations:
+        return []
+    if isinstance(observations, dict):
+        out = []
+        for k, v in observations.items():
+            if isinstance(v, dict):
+                out.append(dict(v, observation_id=v.get("observation_id") or k))
+            else:
+                out.append({"observation_id": k, "valeur": v, "statut": "Indéterminé"})
+        return out
+    return [o for o in observations if isinstance(o, dict)]
+
+
+# Un statut d'observation qui ne permet AUCUNE condition personnelle : on ne sait pas.
+STATUTS_FAIBLES = ("Indéterminé", "")
+
+
+def applicabilite(a: dict, catalogue: list, observations=None, profil: dict = None) -> dict:
+    """Lot 1F §3 — l'affirmation est-elle APPLICABLE à cette personne ?
+
+    Rend {applicable, suspendre, roles, motifs}. `roles` dit, pour chacun des huit rôles, ce qui
+    le remplit et d'où il vient : rien n'est déduit d'un autre rôle.
+    """
+    motifs = []
+    fiches = list(a.get("fiches") or [])
+    if a.get("fiche_id") not in (None, "") and a.get("fiche_id") not in fiches:
+        fiches.append(a["fiche_id"])
+    retenues = [f for f in (_fiche_de(i, catalogue) for i in fiches) if f is not None]
+    documentaire = " ".join(str(f.get("texte") or "") for f in retenues)
+    obs = _observations(observations)
+    texte_obs = " ".join("%s %s" % (o.get("champ") or "", o.get("valeur") or "") for o in obs)
+    texte_profil = " ".join(str(v) for v in (profil or {}).values())
+
+    roles = {
+        "connaissance_generale": {"present": bool(retenues), "provenance": PROVENANCE_ROLE["connaissance_generale"],
+                                  "valeur": [f.get("id") for f in retenues]},
+        "observation_personnelle": {"present": bool(obs), "provenance": PROVENANCE_ROLE["observation_personnelle"],
+                                    "valeur": [o.get("observation_id") for o in obs]},
+        "condition_application": {"present": bool(a.get("conditions")), "provenance": PROVENANCE_ROLE["condition_application"],
+                                  "valeur": list(a.get("conditions") or [])},
+        "besoin": {"present": bool(a.get("besoin")), "provenance": PROVENANCE_ROLE["besoin"],
+                   "valeur": a.get("besoin") or ""},
+        "recommandation": {"present": bool(a.get("texte")), "provenance": PROVENANCE_ROLE["recommandation"],
+                           "valeur": a.get("texte") or ""},
+        "exclusions": {"present": bool(a.get("exclusions")), "provenance": PROVENANCE_ROLE["exclusions"],
+                       "valeur": list(a.get("exclusions") or [])},
+        "precautions": {"present": bool(a.get("precautions")), "provenance": PROVENANCE_ROLE["precautions"],
+                        "valeur": list(a.get("precautions") or [])},
+        "limites": {"present": bool(a.get("limites")), "provenance": PROVENANCE_ROLE["limites"],
+                    "valeur": list(a.get("limites") or [])},
+    }
+
+    if not retenues:
+        motifs.append("aucune connaissance générale citée : l'applicabilité ne peut pas être établie")
+
+    for cond in a.get("conditions") or []:
+        c = str(cond)
+        jc = _jetons(c)
+        # 1. la condition est-elle DOCUMENTÉE dans une fiche citée ?
+        if not (jc & _jetons(documentaire)):
+            motifs.append("condition non documentée par les fiches citées : %s" % c)
+            continue
+        # 2. une OBSERVATION la rend-elle compatible ? Le profil seul ne suffit pas pour une
+        #    condition personnelle : il n'a ni statut ni identifiant d'observation.
+        contra = contradiction_observee(c, texte_obs) or contradiction_observee(c, texte_profil)
+        if contra:
+            motifs.append("condition contradictoire avec ce qui est observé (%s) : %s" % (contra, c))
+            continue
+        couvrantes = [o for o in obs if jc & _jetons("%s %s" % (o.get("champ") or "", o.get("valeur") or ""))]
+        if not couvrantes:
+            motifs.append("condition inconnue : aucune observation ne la couvre : %s" % c)
+            continue
+        if all(str(o.get("statut") or "") in STATUTS_FAIBLES for o in couvrantes):
+            motifs.append("condition adossée à une observation indéterminée : %s" % c)
+
+    # Une AFFIRMATION SUR LA PERSONNE (« tes cheveux sont secs ») sans condition ni observation
+    # généralise : elle attribue une caractéristique sans rien avoir observé. Un conseil général
+    # tutoyé (« protège-toi du soleil ») n'est PAS visé : il n'affirme rien sur elle.
+    t_aff = str(a.get("texte") or "")
+    if (_ADRESSE.search(t_aff) and re.search(r"\b(?:est|sont|as|a)\b", t_aff)
+            and not (a.get("conditions") or obs)):
+        motifs.append("généralisation : caractéristique attribuée à la personne sans condition "
+                      "ni observation")
+
+    return {"applicable": not motifs, "suspendre": bool(motifs), "roles": roles, "motifs": motifs}
+
+
 def controler_affirmation(a: dict, catalogue: list, registre: dict = None,
-                          profil: dict = None, isoles=None) -> dict:
+                          profil: dict = None, isoles=None, observations=None) -> dict:
     """Les onze contrôles d'une affirmation. Rend {admissible, motifs}. Ne réécrit rien."""
     motifs = []
     # Les sujets produits par les agents portent constat, consequence et action, pas « texte » :
@@ -862,14 +1021,15 @@ def controler_affirmation(a: dict, catalogue: list, registre: dict = None,
     if inv:
         motifs.append("causalité inversée sur « %s » : la source dit l'inverse" % inv)
 
-    # 5. conditions d'application
+    # 5. applicabilité (lot 1F §3) : les huit rôles séparés, et chaque condition adossée à un
+    #    document ET à une observation. Remplace la comparaison lexicale au profil, qui laissait
+    #    passer « cheveux bouclés » pour des cheveux raides.
     if not isinstance(profil, (dict, type(None))):
         return {"admissible": False, "motifs": ["profil illisible : contrôle impossible"]}
-    for cond in a.get("conditions") or []:
-        rc = _racines(str(cond))
-        rprofil = _racines(" ".join(str(v) for v in (profil or {}).values()))
-        if rc and not (rc & rprofil):
-            motifs.append("condition d'application non satisfaite : %s" % cond)
+    app = applicabilite(a, catalogue, observations, profil)
+    for m in app["motifs"]:
+        if m not in motifs:
+            motifs.append(m)
 
     # 6. statut d'observation
     st = str(a.get("statut_observation") or "")

@@ -364,6 +364,7 @@ def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seu
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
 def site():
+    import os
     from fastapi import FastAPI, File, Form, HTTPException, UploadFile
     from fastapi.middleware.cors import CORSMiddleware
 
@@ -373,6 +374,10 @@ def site():
     @web.get("/")
     def accueil():
         return {"service": "avirso-tete", "etat": "en marche", "analyse": AVEC_ANALYSE, "portrait": True, "guide_seul": True}
+
+    # Le chemin de la bibliothèque est une constante surchargeable : les tests de sécurité du lot 1F
+    # visent les VRAIS points de service, avec une base dédiée et isolée, jamais la copie durable.
+    CHEMIN_BIBLIO = os.environ.get("AVIRSO_BIBLIO", "/biblio/beaute.db")
 
     @web.get("/recommandations")
     def recommandations(utilisateur: str = "", dossier: str = "", version: int = 0,
@@ -385,8 +390,8 @@ def site():
         sys.path.insert(0, "/root")
         import acces, bibliotheque
         base = None
-        if os.path.exists("/biblio/beaute.db"):
-            base = bibliotheque.ouvrir("/biblio/beaute.db")
+        if os.path.exists(CHEMIN_BIBLIO):
+            base = bibliotheque.ouvrir(CHEMIN_BIBLIO)
         r = acces.servables(base, utilisateur, dossier, version, module, zone or None)
         # le registre n'est jamais renvoyé en entier : seulement la portée demandée
         return {"module": module, "zone": zone, "temps": acces.MODULE_TEMPS.get(module),

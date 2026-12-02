@@ -101,9 +101,76 @@ def test_une_condition_non_satisfaite_par_la_personne_refuse_l_affirmation():
 
 
 def test_une_condition_satisfaite_laisse_passer():
+    """Lot 1F §3 : une condition passe quand elle est DOCUMENTÉE dans une fiche citée ET couverte
+    par une observation du dossier. Le profil seul ne suffit plus : il n'a ni statut ni identifiant."""
     r = Q.controler_affirmation(
-        aff(conditions=["cheveux crépus"]), CAT, REG, profil={"texture": "crépus"})
-    assert not any("condition" in m for m in r["motifs"])
+        aff(fiches=[710], texte="Deux fois par semaine suffit.",
+            extrait="deux fois par semaine suffit", conditions=["transpires"]),
+        CAT, REG, profil={"sport": "souvent"},
+        observations=[{"observation_id": "OBS-1", "champ": "sport", "valeur": "transpires souvent",
+                       "statut": "Déclaré"}])
+    assert not any("condition" in m for m in r["motifs"]), r["motifs"]
+
+
+def test_le_profil_seul_ne_satisfait_plus_une_condition():
+    """La faille du lot 1E : « cheveux bouclés » et « cheveux raides » partagent une racine, donc la
+    comparaison lexicale au profil laissait passer. Il faut désormais une observation."""
+    r = Q.controler_affirmation(
+        aff(fiches=[710], texte="Deux fois par semaine suffit.", conditions=["transpires"]),
+        CAT, REG, profil={"sport": "transpires"})
+    assert any("condition inconnue" in m for m in r["motifs"]), r["motifs"]
+
+
+def test_une_condition_contradictoire_suspend():
+    r = Q.controler_affirmation(
+        aff(fiches=[710], texte="Lave deux fois par semaine.", conditions=["cheveux gras"]),
+        CAT, REG, observations=[{"observation_id": "OBS-2", "champ": "cuir chevelu",
+                                 "valeur": "sec", "statut": "Observé"}])
+    assert any("contradictoire" in m for m in r["motifs"]), r["motifs"]
+
+
+def test_une_condition_non_documentee_suspend():
+    r = Q.controler_affirmation(
+        aff(fiches=[710], texte="Lave deux fois par semaine.", conditions=["après une coloration"]),
+        CAT, REG, observations=[{"observation_id": "OBS-3", "champ": "couleur",
+                                 "valeur": "coloration récente", "statut": "Déclaré"}])
+    assert any("non documentée" in m for m in r["motifs"]), r["motifs"]
+
+
+def test_une_observation_indeterminee_ne_porte_pas_une_condition():
+    r = Q.controler_affirmation(
+        aff(fiches=[710], texte="Deux fois par semaine suffit.", conditions=["transpires"]),
+        CAT, REG, observations=[{"observation_id": "OBS-4", "champ": "sport",
+                                 "valeur": "transpires", "statut": "Indéterminé"}])
+    assert any("indéterminée" in m for m in r["motifs"]), r["motifs"]
+
+
+def test_une_caracteristique_attribuee_sans_observation_est_une_generalisation():
+    r = Q.controler_affirmation(
+        aff(fiches=[710], texte="Tes cheveux sont gras."), CAT, REG)
+    assert any("généralisation" in m for m in r["motifs"]), r["motifs"]
+
+
+def test_un_conseil_general_tutoye_n_est_pas_une_generalisation():
+    """« protège-toi du soleil » n'affirme rien sur la personne : il ne doit pas être refusé."""
+    r = Q.controler_affirmation(
+        {"texte": "Les AHA augmentent la sensibilité aux UV : protège-toi du soleil.",
+         "fiches": [520], "extrait": "Les AHA augmentent la sensibilité de la peau aux UV",
+         "statut_observation": "Déclaré", "precautions": ["protection solaire"]}, CAT, REG)
+    assert not any("généralisation" in m for m in r["motifs"]), r["motifs"]
+
+
+def test_les_huit_roles_sont_separes_et_nommes():
+    r = Q.applicabilite(aff(fiches=[710], conditions=["transpires"], besoin="moins de casse",
+                            exclusions=["eau brûlante"], precautions=["jamais à l'eau brûlante"],
+                            limites=["la photo ne montre pas les pointes"]), CAT,
+                        observations=[{"observation_id": "OBS-5", "champ": "sport",
+                                       "valeur": "transpires", "statut": "Déclaré"}])
+    assert set(r["roles"]) == set(Q.ROLES)
+    for role, info in r["roles"].items():
+        assert info["provenance"], role
+    assert r["roles"]["observation_personnelle"]["valeur"] == ["OBS-5"]
+    assert r["roles"]["connaissance_generale"]["valeur"] == [710]
 
 
 # --- 6. Statut d'observation ---------------------------------------------
