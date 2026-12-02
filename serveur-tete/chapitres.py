@@ -19,6 +19,7 @@ CLES = ["nettoyant", "ceramides", "spf50", "baume-spf", "baume-nuit", "huile", "
         "serviette-microfibre", "diffuseur", "brosse-plate", "brosse-barbe", "peigne-barbe", "tondeuse-sabots"]
 BARBE_VISIBLE = {"naissante", "courte", "moyenne", "longue"}
 MOMENTS = {"matin", "soir", "sport", "semaine", "jour"}
+STATUTS_VU = {"observé", "estimé", "déclaré"}      # harnais 5 blocs (02/12) : d'où vient chaque constat
 
 S = {"type": "string"}
 _obj = lambda props: {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
@@ -57,10 +58,10 @@ def schema_chapitre_trame(cat: dict) -> dict:
     cite = _obj({"texte": S, "fiche": I, "appui": S})
     lecture = {"marche": S, "limite": S, "allure": S, "entretien": S}
     choix = _obj({"id": S, "nom": S, "pourquoi": S, "fiche": I, **lecture})
-    return _obj({"chapitre": _obj({"chapitre": S, "afficher": {"type": "boolean"}, "vu": _liste(_obj({"texte": S, "etiquette": S})), "sens": _liste(cite),
+    return _obj({"chapitre": _obj({"chapitre": S, "afficher": {"type": "boolean"}, "vu": _liste(_obj({"texte": S, "etiquette": S, "statut": S})), "limites": S, "sens": _liste(cite),
                                    "objectif": S, "premier": choix, "sur": choix, "audacieux": choix, "eviter": cite,
                                    "routine": _liste(_obj({"moment": S, "geste": S, "detail": S, "picto": S, "fiche": I})),
-                                   "produits": _liste(_obj({"type": S, "cle": S, "pourquoi": S, "fiche": I, "moment": S})),
+                                   "produits": _liste(_obj({"type": S, "cle": S, "pourquoi": S, "fiche": I, "moment": S, "criteres": S})),
                                    "autres": _liste(_obj({"id": S, "pourquoi": S, "fiche": I, **lecture}))})})
 
 
@@ -106,6 +107,22 @@ CONSIGNE_TRAME = """
    dans la fiche, est retirée avant l'affichage. Ordre des priorités : sécurité et santé, puis intégrité du cheveu et de la peau, puis ses
    besoins, puis la faisabilité, puis les goûts. La liste de coupes reçue est déjà filtrée pour sa texture : jamais de coupe qui demande de
    lisser ou défriser des cheveux bouclés ou crépus. Le niveau de preuve d'une fiche ("nature") se respecte : un savoir-faire n'est pas un fait prouvé.
+6. HARNAIS DE RÉPONSE (obligatoire pour chaque zone : cheveux, visage, barbe, peau, regard, lunettes), cinq blocs dans cet ordre :
+   1. CONSTAT FACTUEL ("vu") : des caractéristiques précises, chacune avec "statut" : "observé" (se voit sur la photo), "estimé" (déduit de la photo,
+      sous réserve de confirmation : texture, forme du visage, carnation, sous-ton, couleur) ou "déclaré" (dit par la personne dans « reponses »).
+      "limites" : une phrase sur ce que la capture empêche de juger pour cette zone (lumière, angle, netteté), d'après la description ; "" si rien à signaler.
+   2. MÉCANISME ("sens") : le pourquoi anatomique ou physique (tige, kératine, cuticule, sébum, UV…), toujours appuyé sur une fiche. Si la fiche dit
+      qu'un mécanisme n'est pas encore expliqué (par exemple la forme du follicule), tu le dis au lieu de l'expliquer. Peau, cuir chevelu, poils
+      incarnés : une irritation qui dure relève d'un professionnel de santé ; aucun diagnostic.
+   3. HARMONIE VISAGISTE ("objectif", puis "sur" = option A Légère, "premier" = option B Équilibrée, "audacieux" = option C Transformation) :
+      l'équilibre des volumes et des proportions de SON visage, comme un repère et jamais comme une règle ; chaque option reliée à un constat.
+   4. ROUTINE : des gestes avec "moment" "matin" (geste court de réveil ou de protection), "soir" (récupération, protection de nuit) et "semaine"
+      (soin profond, lavage, entretien des contours), quand une fiche les justifie. Aucune durée qui ne vienne pas d'une fiche.
+   5. OUTILS ET PRODUITS, dans cet ordre de priorité : ce que la personne possède déjà ; puis l'outil mécanique générique (peigne à dents larges,
+      brosse souple…), sans marque, avec sa fonction ; puis la catégorie de soin et "criteres" = les ingrédients clés à privilégier, séparés par des
+      virgules et recopiés de la fiche citée (un ingrédient absent de la fiche est retiré).
+   Règle d'abstention polie : si aucune fiche ne couvre un point, tu ne l'écris pas ; l'app renvoie alors vers la fiche pédagogique générale de la zone.
+   Jamais de note de beauté, de terme dévalorisant, ni de déduction d'origine ou de santé.
 """
 
 
@@ -285,6 +302,11 @@ def _citations(cid: str, c: dict, autorises: dict, retraits: dict) -> dict:
         garde = []
         for x in c.get(cle) or []:
             if isinstance(x, dict) and cerveau.fiche_valide(x.get("fiche"), autorises):
+                if cle == "produits":      # harnais : un critère de composition n'est gardé que s'il figure dans la fiche citée
+                    texte_fiche = cerveau._norme(autorises[x["fiche"]]["titre"] + " " + autorises[x["fiche"]]["texte"])
+                    garde_c = [t.strip() for t in str(x.get("criteres") or "").split(",") if len(t.strip()) > 2 and cerveau._norme(t.strip()) in texte_fiche]
+                    x = {k: v for k, v in x.items() if k != "criteres"}
+                    if garde_c: x["criteres"] = ", ".join(garde_c)
                 garde.append(x); cites.add(x["fiche"])
             else: compte(nom)
         c[cle] = garde
@@ -305,7 +327,8 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorise
         raise _Ecarte("afficher faux")
     if autorises is not None:
         c = _citations(cid, c, autorises, retraits if retraits is not None else {})
-    vu = [{"texte": _texte(v.get("texte"), 25), **({"etiquette": e} if (e := _etiquette(v.get("etiquette"))) else {})}
+    vu = [{"texte": _texte(v.get("texte"), 25), **({"etiquette": e} if (e := _etiquette(v.get("etiquette"))) else {}),
+           **({"statut": v.get("statut") if v.get("statut") in STATUTS_VU else "estimé"} if autorises is not None else {})}
           for v in (c.get("vu") or [])[:4] if isinstance(v, dict) and _texte(v.get("texte"), 25)]
     sens = [s for s in (_texte(x, 30) for x in (c.get("sens") or [])[:3]) if s]
     nmax = 10 if autorises is not None else 4      # trame : une vraie routine (matin, soir, après le sport, chaque semaine)
@@ -313,7 +336,8 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorise
                 **({"moment": g["moment"]} if g.get("moment") in MOMENTS else {})}
                for g in (c.get("routine") or [])[:nmax] if isinstance(g, dict) and _texte(g.get("geste"), 6)]
     produits = [{"type": _texte(p.get("type"), 8), **({"cle": p["cle"]} if p.get("cle") in CLES and _cle_plausible(p["cle"], p.get("type")) else {}),
-                 **({"pourquoi": w} if (w := _texte(p.get("pourquoi"), 20)) else {}), **({"moment": p["moment"]} if p.get("moment") in MOMENTS else {})}
+                 **({"pourquoi": w} if (w := _texte(p.get("pourquoi"), 20)) else {}), **({"moment": p["moment"]} if p.get("moment") in MOMENTS else {}),
+                 **({"criteres": k} if autorises is not None and (k := _texte(p.get("criteres"), 15)) else {})}
                 for p in (c.get("produits") or [])[:(7 if autorises is not None else 4)] if isinstance(p, dict) and _texte(p.get("type"), 8)]
     conseils = {}
     trame = autorises is not None
@@ -370,7 +394,8 @@ def _chapitre(cid: str, c, listes: dict, coupes: dict, tex: str | None, autorise
     if manque:
         raise _Ecarte("incomplet : " + ", ".join(manque))
     titre, picto, zones = TABLE[cid]
-    out = {"id": cid, "titre": titre, "picto": picto, "zones": zones, "vu": vu, "sens": sens, "objectif": objectif,
+    limites = _texte(c.get("limites"), 30) if autorises is not None else ""
+    out = {"id": cid, "titre": titre, "picto": picto, "zones": zones, "vu": vu, **({"limites": limites} if limites else {}), "sens": sens, "objectif": objectif,
            "conseils": {**conseils, "eviter": eviter}, "routine": routine, "produits": produits, **({"autres": autres} if autres else {})}
     if autorises is not None:      # d'où vient ce qui est dit : les fiches de la bibliothèque citées, avec leur niveau de preuve et leur source
         out["sources"] = [{k: autorises[i][k] for k in ("id", "titre", "nature", "niveau", "source") if k in autorises[i]} for i in sorted(c.get("_cites", set()))]
