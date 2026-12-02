@@ -21,7 +21,6 @@ TEXTES = ["texte", "description_fr", "resume", "summary", "body", "knowledge_fr"
 URLS = ["url", "source_url", "official_url", "cosing_url", "evidence_url", "reference_candidate"]
 STATUTS = ["quality_status", "verification_status", "status", "review_status", "editorial_status", "statut_publication", "publication_state", "publication_status",
            "publication_allowed", "review_state", "state", "verdict", "approval_state", "editorial_review_state", "check_status", "verification", "usage_status"]
-BROUILLON = re.compile(r"draft|a_verifier|à vérifier|requires|candidate|préliminaire|prelim|^non$|^0$|^false$|review|expert|pending|todo|open|à relire|brouillon", re.I)
 
 # Rayons : ce que la personne cherche, et les tables qui y répondent (toutes les tables non techniques finissent dans un rayon).
 RAYONS = {
@@ -79,16 +78,22 @@ def cle(c, t: str) -> str:
     return "rowid"
 
 
+NEGATIF = re.compile(r"(^|[^a-z])(not|non|no)([^a-z]|$)|non_|pending|requires?|required|blocked|draft|a_verifier|à vérifier|candidat|préliminaire|prelim|à confirmer|à explorer|"
+                     r"revalid|non sourcé|à identifier|review_required|todo|à relire|brouillon|^0$|^false$", re.I)
+POSITIF = re.compile(r"approved|valid|conforme|checked|vérifi|verifi|supported|consult|^oui$|^1$|^true$", re.I)
+
+
 def niveau(t: str, rayon: str, statut: str) -> str:
+    """Le statut réel d'un élément. Une négation ou une attente (NON_VALIDEE, NOT_VERIFIED, PENDING, À revalider…) l'emporte toujours : brouillon."""
     if rayon == INTERNE:
         return "interne"
-    if t in SOURCEES:
-        return "sourcée"
-    if statut and BROUILLON.search(statut):
+    if statut and NEGATIF.search(statut):
         return "brouillon"
-    if t in RELEVES:
+    if t in SOURCEES or (statut and POSITIF.search(statut)):
+        return "sourcée"
+    if t in RELEVES or (rayon == "sources" and not statut):
         return "relevé"
-    return "brouillon" if not statut else ("sourcée" if re.search(r"approved|valid|conforme|checked|vérifié|oui|^1$", statut, re.I) else "brouillon")
+    return "brouillon"
 
 
 def _premier(d: dict, noms: list) -> str:

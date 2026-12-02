@@ -85,3 +85,22 @@ def test_le_resultat_exact_d_abord(tmp_path):
                     "insert into ingredients_inci values ('a', 'BIOTIN/NIACINAMIDE', '', ''), ('b', 'NIACINAMIDE', '', '');")
     c.commit(); c.close()
     assert B.chercher(B.ouvrir(str(p)), "niacinamide")["resultats"][0]["titre"] == "NIACINAMIDE"
+
+
+@pytest.mark.parametrize("table,rayon,statut,attendu", [
+    ("avirso_v12_skin_education", "savoirs", "NON_VALIDEE", "brouillon"),
+    ("gb_sources", "sources", "PERPLEXITY_REPORTED_NOT_INDEPENDENTLY_VERIFIED", "brouillon"),
+    ("resources", "sources", "À revalider pour la version", "brouillon"),
+    ("iris_sources_v9", "sources", "BIBLIOGRAPHY_CHECKED_NOT_PROFESSIONALLY_APPROVED", "brouillon"),
+    ("lip_care_protocols", "protocoles", "DIRECTLY_SUPPORTED", "sourcée"),
+    ("lip_care_protocols", "protocoles", "DERIVED_PRACTICAL_NOT_EXPLICIT", "brouillon"),
+    ("atlas_application_protocols", "protocoles", "SOURCE_CHECKED", "sourcée"),
+    ("avirso_style_claims_v3", "savoirs", "SOURCE_CHECKED_EDITORIAL_PENDING", "brouillon"),
+    ("avirso_research_sources_v2", "sources", "", "relevé"),
+    ("connaissances", "fiches", "", "sourcée"),
+    ("produits", "produits", "", "relevé"),
+    ("haircut_catalog", "styles", "DRAFT", "brouillon"),
+    ("avirso_p0_claim_review", "coulisses", "APPROVED", "interne"),
+])
+def test_niveau_selon_le_statut(table, rayon, statut, attendu):
+    assert B.niveau(table, rayon, statut) == attendu
