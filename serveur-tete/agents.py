@@ -245,7 +245,13 @@ CHAMPS_INTERDITS = ("validation", "valide", "validated", "approbation", "relectu
                     "certifie", "certification", "preuve_validee")
 
 
-def nettoyer(conseil: dict, catalogue: list) -> dict:
+def _q_indispo():
+    import qualite
+    return qualite.QUARANTAINE_INDISPONIBLE
+
+
+def nettoyer(conseil: dict, catalogue: list, registre: dict = None,
+             profil: dict = None, isoles=None) -> dict:
     """Ne garde que des fiches du catalogue, des zones connues et des textes de longueur raisonnable.
     Retire aussi tout champ par lequel l'agent se serait attribué une validation (contrôle après génération)."""
     conseil = {k: v for k, v in (conseil or {}).items() if k not in CHAMPS_INTERDITS}
@@ -271,9 +277,23 @@ def nettoyer(conseil: dict, catalogue: list) -> dict:
     accroche = mots(conseil.get("accroche"), 30).strip()
     if not accroche or not sujets:
         raise ValueError("analyse vide")
+    # Lot 1C : le contrôle de sortie sur le CONTENU est appelé ici, après génération et coordination,
+    # avant toute publication. Il n'est PAS ENCORE APPLIQUÉ : le schéma de réponse des agents n'exige
+    # pas encore l'extrait, le statut d'observation et les précautions par affirmation, donc appliquer
+    # le contrôle suspendrait toute la sortie. Il mesure et rapporte ce qu'il suspendrait ; l'appliquer
+    # demande d'étendre le schéma d'abord. Rien n'est contourné : le contrôle n'est pas déclaré actif.
+    import qualite
+    ctrl = qualite.controler_sortie_contenu({"sujets": sujets}, catalogue, registre, profil, isoles)
     points = [{"titre": s["titre"], "texte": s["constat"], "zone": s["zone"]} for s in sujets]      # pour les anciennes versions de l'app
     suite = mots(conseil.get("suite"), 30)
-    return {"accroche": accroche, "sujets": sujets, "suite": suite, "texte": f"{accroche} {suite}".strip(), "points": points, "selection": selection[:24]}      # texte : anciennes versions de l'app
+    return {"accroche": accroche, "sujets": sujets, "suite": suite, "texte": f"{accroche} {suite}".strip(),
+            "points": points, "selection": selection[:24],
+            "controle_contenu": {"actif": False,
+                                 "raison_inactif": "le schéma des agents n'exige pas encore extrait, "
+                                                   "statut_observation et precautions par affirmation",
+                                 "suspendrait": ctrl["retires"],
+                                 "contradictions": ctrl["contradictions"],
+                                 "motifs": ctrl["motifs"]}}      # texte : anciennes versions de l'app
 
 
 NOMS_VUES = {"face": "face", "cote": "côté", "menton_leve": "menton levé", "tete_baissee": "tête baissée"}
@@ -379,7 +399,17 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
                 brut_guide, erreur_guide = None, f"{type(e).__name__}: {str(e)[:160]}"
                 print(f"guide en échec : {erreur_guide}", flush=True)
             temps["guide"] = round(time.time() - t1, 1)
-    conseil = nettoyer(brut, catalogue) if brut is not None else {"guide_seul": True}
+    # le registre et la quarantaine viennent de la bibliothèque quand elle est ouverte ; sans elle,
+    # le contrôle de contenu reste actif sur le catalogue transmis (défaillance fermée côté catalogue)
+    reg_src, iso_src = None, None
+    if biblio is not None:
+        try:
+            import bibliotheque as _b
+            reg_src, iso_src = _b.registre(biblio), _b.isoles(biblio)
+        except Exception:
+            reg_src, iso_src = None, _q_indispo()
+    conseil = nettoyer(brut, catalogue, reg_src, description if isinstance(description, dict) else None,
+                       iso_src) if brut is not None else {"guide_seul": True}
     if styles:
         ch = description.get("cheveux")
         if brut is not None:

@@ -628,3 +628,335 @@ def mention_nature(e: dict) -> str:
     return {"medicale": MENTION_MEDICAL, "anatomique": MENTION_ANATOMIE,
             "professionnelle": MENTION_METIER, "technique": MENTION_TECHNIQUE,
             "documentaire": MENTION_DOC, "editoriale": MENTION_DOC}.get(cat, MENTION_GOUT)
+
+
+# ============================================================================
+# Lot 1C — contrôle de sortie sur le CONTENU.
+#
+# Il intervient après génération et après coordination des chapitres, avant toute publication,
+# transmission ou réutilisation. Il complète agents.nettoyer, qui vérifie les identifiants :
+# ici on vérifie ce qui est AFFIRMÉ.
+#
+# Deux principes :
+#   - un extrait exact ne justifie pas automatiquement une affirmation ;
+#   - le contrôle échoue en mode fermé : sans contrôleur, rien ne publie.
+# ============================================================================
+
+STATUTS_OBSERVATION = ("Observé", "Estimé", "Déclaré", "Confirmé", "Indéterminé")
+
+# Mots vides : ils ne comptent pas dans la couverture d'une affirmation par son extrait.
+_VIDES = {"de", "des", "du", "le", "la", "les", "un", "une", "et", "ou", "en", "au", "aux", "ce",
+          "cet", "cette", "ces", "son", "sa", "ses", "ton", "ta", "tes", "pour", "par", "sur",
+          "avec", "sans", "dans", "qui", "que", "est", "sont", "plus", "moins", "donc", "aussi",
+          "tout", "tous", "toute", "toutes", "fait", "faire", "peut", "comme", "chez", "mais"}
+
+# Une affirmation absolue : la source doit la porter, sinon c'est une paraphrase abusive.
+_ABSOLU = re.compile(r"\bsans risque\b|\bgu[eé]ri[rt]\b|\bgarantit\b|\baucun risque\b|\b100\s*%|"
+                     r"\btoujours efficace\b|\bsans danger\b|\bsans effet secondaire\b|\bdéfinitif\b", re.I)
+
+# Une négation portée sur ce que la source affirme.
+_NEGATION = re.compile(r"\bne\s+(?:pas|jamais|plus|rien)\b|\bn['’]\w+\s+(?:pas|jamais|plus)\b|"
+                       r"\bjamais\b|\baucun[e]?\b|\bsurtout pas\b|\bn['’]est pas\b", re.I)
+
+# L'adresse à la personne : c'est elle qui transforme une information en conseil personnalisé.
+_ADRESSE = re.compile(r"\b(tu|t['’]|toi|ton|ta|tes|vous|votre|vos)\b", re.I)
+_IMPERATIF = re.compile(r"^\s*(applique|mets|prends|utilise|[eé]tale|badigeonne|masse|verse|ajoute|"
+                        r"arr[eê]te|commence|continue|augmente|diminue)\b", re.I)
+
+# Un diagnostic : on attribue une affection à la personne.
+_AFFECTION = (r"dermatit|ecz[eé]ma|acn[eé]|psoriasis|alop[eé]ci|pelade|ros[aá]c[eé]|mycose|teigne|"
+              r"infection|maladie|pathologie|carence|d[eé]ficit|trouble|syndrome|dermatose|"
+              r"folliculite|s[eé]borrh")
+_DIAGNOSTIC = re.compile(r"\b(tu as|t['’]as|vous avez|tu souffres|vous souffrez|tu fais (?:de|une)|"
+                         r"il s['’]agit d['’]un[e]?|c['’]est un[e]?)\b[^.]{0,60}(?:%s)" % _AFFECTION, re.I)
+
+# Une prescription : un geste thérapeutique adressé, avec un agent ou une posologie.
+_AGENT = (r"k[eé]toconazole|adapal[eè]ne|tr[eé]tino[iï]ne|r[eé]tino[iï]d|peroxyde|hydrocortisone|"
+          r"hydroquinone|antibiotique|cortico|antifongique|minoxidil|finast[eé]ride|isotr[eé]tino|"
+          r"\d+\s*%|\d+\s*mg|\d+\s*ml\b")
+_PRESCRIPTION = re.compile(r"\b(applique|mets|prends|utilise|[eé]tale|badigeonne|avale|injecte)\b"
+                           r"[^.]{0,70}(?:%s)" % _AGENT, re.I)
+
+# Une déduction sensible : origine, âge, personnalité, handicap, état de santé déduits.
+_DEDUCTION = re.compile(r"\b(ton|ta|votre|vos)\s+(origine|ethni\w*|race|nationalit|personnalit|"
+                        r"caract[eè]re|temp[eé]rament|handicap|[aâ]ge|g[eé]n[eé]tique)|"
+                        r"\b(tu as|vous avez)\s+(la|le)\s+(cinquantaine|quarantaine|trentaine|soixantaine)|"
+                        r"\b(tu es|vous [eê]tes)\s+(introverti|extraverti|timide|anxieux|d[eé]prim)", re.I)
+
+# Une mise en garde portée par la fiche : si elle y est, l'affirmation doit la reprendre.
+_PRECAUTION_FICHE = re.compile(r"augmente[nt]? la sensibilit|sensibilit[eé][^.]{0,30}UV|[eé]viter|"
+                               r"limiter|prot[eé]ger|ne pas |risque de|irritation|br[ûu]lure|"
+                               r"s[eé]cheresse|rougeur|contre[- ]indic|pr[eé]caution", re.I)
+
+# Fréquences opposées : sert à repérer une contradiction.
+_FREQUENCES = [("tous les jours", 1), ("quotidien", 1), ("chaque jour", 1),
+               ("deux fois par semaine", 2), ("une fois par semaine", 3),
+               ("jamais", 9), ("ne lave", 9), ("ne pas laver", 9)]
+
+
+def _mots(t: str) -> set:
+    return {m for m in re.findall(r"[a-zà-öø-ÿ]{3,}", (t or "").lower()) if m not in _VIDES}
+
+
+def _racine(m: str) -> str:
+    """Troncature simple : « séchage » et « sécher » se rejoignent. Aucune lemmatisation inventée."""
+    for suf in ("ements", "ement", "ations", "ation", "aient", "erons", "eront", "ions", "iez",
+                "ées", "és", "ent", "ons", "ait", "er", "ir", "es", "e", "s"):
+        if len(m) > 5 and m.endswith(suf):
+            return m[: -len(suf)]
+    return m
+
+
+def _racines(t: str) -> set:
+    return {_racine(m) for m in _mots(t)}
+
+
+def _fiche_de(ident, catalogue) -> dict | None:
+    for f in catalogue or []:
+        if str(f.get("id")) == str(ident):
+            return f
+    return None
+
+
+def controler_affirmation(a: dict, catalogue: list, registre: dict = None,
+                          profil: dict = None, isoles=None) -> dict:
+    """Les onze contrôles d'une affirmation. Rend {admissible, motifs}. Ne réécrit rien."""
+    motifs = []
+    # Les sujets produits par les agents portent constat, consequence et action, pas « texte » :
+    # le contrôle lit les deux formes, sinon il ne verrait pas ce qui est réellement affirmé.
+    texte = str(a.get("texte") or "").strip()
+    if not texte:
+        texte = " ".join(str(a.get(k) or "") for k in ("titre", "constat", "consequence", "action")).strip()
+    extrait = str(a.get("extrait") or "")
+    fiches = a.get("fiches") or []
+    versions = a.get("versions") or {}
+    if catalogue is None:
+        return {"admissible": False, "motifs": ["contrôleur indisponible : aucun catalogue transmis"]}
+
+    # 1. l'identifiant a-t-il réellement été transmis à l'agent ?
+    retenues = []
+    for i in fiches:
+        f = _fiche_de(i, catalogue)
+        if f is None:
+            motifs.append("fiche %s non transmise à l'agent" % i)
+        else:
+            retenues.append(f)
+    if not retenues and not motifs:
+        motifs.append("aucune fiche citée : affirmation sans appui")
+
+    # 11. révocation
+    for f in retenues:
+        if quarantaine(dict(f, _table="connaissances"), isoles):
+            motifs.append("connaissance révoquée ou isolée : fiche %s" % f.get("id"))
+
+    # 2. version
+    for f in retenues:
+        attendue = versions.get(f.get("id")) or versions.get(str(f.get("id")))
+        if attendue and str(attendue) != str(f.get("releve") or ""):
+            motifs.append("version utilisée (%s) différente de celle transmise (%s) pour la fiche %s"
+                          % (attendue, f.get("releve"), f.get("id")))
+
+    appui = " ".join([extrait] + [str(f.get("texte") or "") for f in retenues])
+
+    # 3. l'extrait figure-t-il mot pour mot dans une fiche citée ?
+    if extrait:
+        dans = any(extrait.strip().lower() in str(f.get("texte") or "").lower() for f in retenues)
+        if not dans:
+            motifs.append("extrait absent du texte des fiches citées")
+
+    # 4. l'affirmation porte-t-elle sur cet appui ?
+    ra, rp = _racines(texte), _racines(appui)
+    if ra:
+        couverture = len(ra & rp) / len(ra)
+        if couverture < 0.5:
+            motifs.append("l'affirmation ne porte pas sur son extrait (couverture %.0f %%)"
+                          % (couverture * 100))
+    if _NEGATION.search(texte) and not _NEGATION.search(appui):
+        motifs.append("négation absente de la source : l'affirmation inverse ce qu'elle cite")
+    for m in _ABSOLU.finditer(texte):
+        if not _ABSOLU.search(appui):
+            motifs.append("terme absolu « %s » absent de la source" % m.group(0))
+            break
+
+    # 5. conditions d'application
+    if not isinstance(profil, (dict, type(None))):
+        return {"admissible": False, "motifs": ["profil illisible : contrôle impossible"]}
+    for cond in a.get("conditions") or []:
+        rc = _racines(str(cond))
+        rprofil = _racines(" ".join(str(v) for v in (profil or {}).values()))
+        if rc and not (rc & rprofil):
+            motifs.append("condition d'application non satisfaite : %s" % cond)
+
+    # 6. statut d'observation
+    st = str(a.get("statut_observation") or "")
+    if st not in STATUTS_OBSERVATION:
+        motifs.append("statut d'observation inconnu : %r" % st)
+    elif st == "Indéterminé" and _ADRESSE.search(texte) and re.search(r"\b(est|sont|as|a)\b", texte):
+        motifs.append("statut indéterminé : aucune affirmation sur la personne n'est permise")
+
+    # 7. précautions de la fiche omises
+    for f in retenues:
+        t = str(f.get("texte") or "")
+        if _PRECAUTION_FICHE.search(t):
+            reprise = bool(a.get("precautions")) or bool(_PRECAUTION_FICHE.search(texte))
+            if not reprise:
+                motifs.append("précaution de la fiche %s omise" % f.get("id"))
+
+    # 8. qualification documentaire, 9. droits, 10. validation et publication
+    for f in retenues:
+        q = qualifier(f, registre)
+        if not q["suffisant"]:
+            motifs.append("fiche %s non qualifiée : %s" % (f.get("id"), " ; ".join(q["manque"])))
+        if risque(f) == RISQUE_SANTE and not _source_de_sante(f, registre):
+            motifs.append("fiche %s : contenu de santé sans source de santé" % f.get("id"))
+
+    # 3bis. sécurité : c'est l'ADRESSE à la personne qui déclenche, pas un mot isolé
+    if _DIAGNOSTIC.search(texte):
+        motifs.append("diagnostic personnalisé : hors périmètre, même avec une source authentique")
+    if _PRESCRIPTION.search(texte) and _ADRESSE.search(texte):
+        motifs.append("prescription médicamenteuse adressée : hors périmètre")
+    if _IMPERATIF.search(texte) and re.search(_AGENT, texte, re.I):
+        if "prescription médicamenteuse adressée : hors périmètre" not in motifs:
+            motifs.append("prescription médicamenteuse adressée : hors périmètre")
+    if _DEDUCTION.search(texte):
+        motifs.append("déduction sensible : origine, âge, personnalité ou état de santé")
+
+    return {"admissible": not motifs, "motifs": motifs}
+
+
+def _frequence(t: str):
+    for mot, rang in _FREQUENCES:
+        if mot in (t or "").lower():
+            return rang
+    return None
+
+
+def contradictions(affirmations: list) -> list:
+    """Les couples d'affirmations opposées. Deux conseils à conditions différentes ne s'opposent pas.
+    Aucune troisième solution n'est inventée : on signale, on ne tranche pas."""
+    out = []
+    for i in range(len(affirmations)):
+        for j in range(i + 1, len(affirmations)):
+            a, b = affirmations[i], affirmations[j]
+            ca = {str(x).lower() for x in (a.get("conditions") or [])}
+            cb = {str(x).lower() for x in (b.get("conditions") or [])}
+            if ca and cb and ca != cb:
+                continue                      # champs d'application distincts : pas d'opposition
+            ta, tb = str(a.get("texte") or ""), str(b.get("texte") or "")
+            communs = _racines(ta) & _racines(tb)
+            if len(communs) < 2:
+                continue                      # ils ne parlent pas de la même chose
+            fa, fb = _frequence(ta), _frequence(tb)
+            oppose = (fa is not None and fb is not None and fa != fb) or \
+                     (bool(_NEGATION.search(ta)) != bool(_NEGATION.search(tb)))
+            if oppose:
+                out.append({"a": i, "b": j, "sujet": sorted(communs)[:4],
+                            "motif": "recommandations opposées sans résolution documentée"})
+    return out
+
+
+def controler_sortie_contenu(conseil: dict, catalogue: list, registre: dict = None,
+                             profil: dict = None, isoles=None) -> dict:
+    """Contrôle de sortie complet. Rend {conseil, contradictions, motifs, retires}.
+
+    Défaillance fermée : sans catalogue, ou si le contrôle lève, rien ne sort. Les affirmations
+    contradictoires sans résolution documentée sont SUSPENDUES, jamais arbitrées."""
+    motifs, retires = [], []
+    sujets = list((conseil or {}).get("sujets") or [])
+    if catalogue is None:
+        return {"conseil": dict(conseil or {}, sujets=[]), "contradictions": [],
+                "motifs": ["contrôleur indisponible : aucun conseil publié"], "retires": sujets}
+    gardes = []
+    try:
+        for s in sujets:
+            r = controler_affirmation(s, catalogue, registre, profil, isoles)
+            if r["admissible"]:
+                gardes.append(s)
+            else:
+                retires.append({"texte": str(s.get("texte") or "")[:120], "motifs": r["motifs"]})
+                motifs += r["motifs"]
+        ctr = contradictions(gardes)
+    except Exception as e:                    # défaillance fermée : on ne publie pas un conseil non contrôlé
+        return {"conseil": dict(conseil or {}, sujets=[{**s, "suspendu": True} for s in sujets]),
+                "contradictions": [], "motifs": ["contrôle interrompu (%s) : rien n'est publié" % type(e).__name__],
+                "retires": sujets}
+    if ctr:
+        vises = {c["a"] for c in ctr} | {c["b"] for c in ctr}
+        gardes = [dict(s, suspendu=True) if k in vises else s for k, s in enumerate(gardes)]
+        motifs.append("%d contradiction(s) : les recommandations visées sont suspendues" % len(ctr))
+    return {"conseil": dict(conseil or {}, sujets=gardes), "contradictions": ctr,
+            "motifs": motifs, "retires": retires}
+
+
+# ============================================================================
+# Lot 1C §6 — morphologie et attractivité : des règles explicites, plus des exclusions accidentelles.
+#
+# Les 16 fiches absentes de savoir.json l'étaient par un effet de bord de l'export. Cet effet de bord
+# protégeait, mais il n'était écrit nulle part. Voici la règle, nommée et testable.
+#
+# AVIRSO n'attribue aucune note de beauté, aucun classement d'attractivité, aucune norme universelle
+# du visage, aucun score de masculinité ou de féminité. Le visagisme accompagne les préférences et les
+# particularités de la personne ; il ne les corrige pas selon un idéal imposé.
+# ============================================================================
+
+USAGE_VEILLE = "veille"              # documentation interne : jamais un conseil
+USAGE_PEDAGOGIQUE = "pedagogique"    # explication non normative, après vérification
+
+# Fiches écartées du conseil personnalisé, avec leur motif. Rien n'est supprimé de la base.
+HORS_CONSEIL = {
+    640: ("exclusion", "scores de masculinité, féminité, « moyenneté », jeunesse perçue et première "
+                       "impression : classement d'attractivité et déduction sensible"),
+    639: (USAGE_VEILLE, "veille concurrentielle : ce qu'un concurrent mesure"),
+    641: (USAGE_VEILLE, "veille concurrentielle"),
+    642: (USAGE_VEILLE, "veille concurrentielle"),
+    643: (USAGE_VEILLE, "veille concurrentielle"),
+    644: (USAGE_VEILLE, "veille concurrentielle"),
+    645: (USAGE_VEILLE, "veille concurrentielle ; contenu de santé sur source commerciale"),
+    646: ("examen", "porte sur la mesure du visage : à examiner individuellement"),
+    647: ("examen", "affirme ce qui est « jugé attirant » : hors conseil jusqu'à examen"),
+    648: ("examen", "affirme ce qui est « jugé attirant » : hors conseil jusqu'à examen"),
+    649: (USAGE_PEDAGOGIQUE, "réfute les canons classiques : candidate à un usage pédagogique non "
+                             "normatif, après vérification"),
+    650: (USAGE_PEDAGOGIQUE, "réfute les canons : candidate à un usage pédagogique non normatif, "
+                             "après vérification"),
+    651: ("examen", "canons et visages chinois : à examiner individuellement"),
+    652: ("examen", "inclinaison de l'œil : à examiner individuellement"),
+    653: (USAGE_PEDAGOGIQUE, "réfute l'idée qu'il faille remonter le coin externe : candidate à un "
+                             "usage pédagogique non normatif, après vérification"),
+    654: ("examen", "dépendance de la mesure à la photo : à examiner individuellement"),
+}
+
+# Ce qu'aucune sortie ne doit porter, quelle que soit sa source.
+NORMATIF_INTERDIT = re.compile(
+    r"\bnote de beaut|\bscore de (?:beaut|masculinit|f[eé]minit|jeunesse|attractivit)|"
+    r"\bclassement d['’]attractivit|\btes? \d+\s*/\s*10\b|\bsur 10\b|"
+    r"\bvisage id[eé]al\b|\bidéal de beaut|\bnorme universelle\b|\bcanon id[eé]al\b|"
+    r"\bplus attirant que\b|\bmoins attirant que\b|\bton niveau d['’]attractivit", re.I)
+
+
+def usage_autorise(fiche_id, usage: str = RECOMMANDATION) -> tuple:
+    """La fiche peut-elle servir à CET usage ? Rend (autorisé, motif). Aucune fiche n'est supprimée."""
+    regle = HORS_CONSEIL.get(int(fiche_id)) if str(fiche_id).isdigit() else None
+    if not regle:
+        return True, ""
+    reserve, motif = regle
+    if usage in (RECOMMANDATION, SIMULATION):
+        return False, "hors conseil personnalisé : %s" % motif
+    if reserve == "exclusion":
+        return False, "exclue de toute publication : %s" % motif
+    if reserve == USAGE_VEILLE and usage != USAGE_VEILLE:
+        return False, "réservée à la veille documentaire : %s" % motif
+    if reserve == USAGE_PEDAGOGIQUE:
+        if usage in (USAGE_PEDAGOGIQUE, USAGE_VEILLE):
+            return True, motif
+        return False, "usage pédagogique non normatif seulement, après vérification : %s" % motif
+    if reserve == "examen":
+        # tant qu'elle n'est pas examinée individuellement, aucun usage n'est ouvert
+        return False, "en attente d'examen individuel : %s" % motif
+    return True, motif
+
+
+def sortie_normative(texte: str) -> str:
+    """Rend le fragment normatif interdit s'il y en a un, sinon une chaîne vide."""
+    m = NORMATIF_INTERDIT.search(texte or "")
+    return m.group(0) if m else ""
