@@ -14,7 +14,7 @@ import sqlite3
 CACHEES = {"raw_content", "texte_original", "original_text", "source_text", "source_claims", "sha256", "original_sha256", "record_json", "json_template"}
 TECHNIQUES = {"sqlite_sequence", "gb_schema_migrations", "gb_import_jobs", "atlas_source_documents", "atlas_audit_history"}
 TITRES = ["titre", "name_fr", "nom", "title_fr", "title", "term_fr", "style_fr", "produit", "commercial_name", "inci", "statement_fr", "exact_statement", "label_fr",
-          "topic", "face_label_fr", "original_term", "check_key", "capability", "name", "editeur", "organisme", "publisher", "institution", "organization", "source_owner", "issue_id", "claim_id", "id"]
+          "topic", "face_label_fr", "original_term", "check_key", "capability", "name", "editeur", "organisme", "publisher", "institution", "organization", "source_owner", "action_fr", "marque_reconnue", "issue_id", "claim_id", "id"]
 TEXTES = ["texte", "description_fr", "resume", "summary", "body", "knowledge_fr", "affirmation", "description_neutre", "neutral_description", "public_definition",
           "description_candidate_fr", "safe_candidate_fr", "candidate_text", "formulation_candidate", "proposition_editoriale", "conseil_beaute_candidat", "explanation_fr",
           "action_fr", "frequency_claim", "portee_exacte", "verified_scope", "scope", "coverage", "statement", "description", "fonctions", "ingredients", "commentaire", "finding", "findings", "note", "notes", "scope_fr", "details"]
@@ -112,6 +112,12 @@ def element(c, t: str, rayon: str, r: sqlite3.Row, complet: bool = False) -> dic
         try:
             details = json.loads(d["details_json"])
         except (TypeError, ValueError):
+            details = {}
+    elif d.get("record_json"):      # gb_hairstyles : la fiche est rangée dans un JSON (nom et données), lu sans recopier le document source
+        try:
+            rj = json.loads(d["record_json"])
+            details = {"Nom": rj.get("name_fr", ""), **{k: v for k, v in (rj.get("data") or {}).items() if isinstance(v, (str, int, float))}}
+        except (TypeError, ValueError, AttributeError):
             details = {}
     statut = _premier(d, STATUTS)
     titre = _premier(d, TITRES) or str(details.get("Nom", "")) or f"{t} {d.get(k, '')}"
