@@ -80,6 +80,16 @@ Ta tâche :
      "zone" (une zone parmi : forehead (front et cheveux), temples, brows, eyes, nose, cheeks (peau), mouth, chin (barbe), jaw (rasage)),
      "fiches" (numéros des fiches qui fondent le conseil) et "produit" (un type de produit de la liste fournie si l'action en demande un, sinon "").
      Une phrase par champ, au vouvoiement, valorisante sans flatter ni juger ; explique tout mot du métier en quelques mots.
+   - "affirmations" : une entrée par affirmation, individualisée, qui rend chaque conseil contrôlable.
+     Chaque affirmation : "observation_id" (la référence de l'observation sur laquelle elle s'appuie),
+     "fiche_id" et "fiche_version" (la fiche et sa version, telles qu'elles te sont transmises),
+     "source_id" (l'identifiant de la source de cette fiche), "extrait" (recopié MOT POUR MOT de la fiche,
+     sans le reformuler), "conditions" (à qui l'affirmation s'applique), "precautions", "exclusions",
+     "limites" (ce que la source ne permet pas d'affirmer), "nature_affirmation" (résultat d'étude,
+     recommandation professionnelle, avertissement réglementaire, description…) et "texte" (l'affirmation).
+     Tu ne fournis NI identifiant d'affirmation, NI statut d'observation, NI validation : tu ne t'attribues
+     aucun statut et aucune validation, c'est le serveur qui les résout depuis les observations.
+     Si tu ne peux pas renseigner un de ces champs, n'écris pas l'affirmation : ne fabrique aucune valeur.
    - "suite" : une phrase qui propose la prochaine étape (la zone à toucher en premier, ou l'essai d'une coupe).
    Si la fiabilité est faible, dis-le simplement dans l'accroche.
 3. Pictogrammes possibles : cheveux, peau, barbe, yeux, sourcils, levres, nez, visage, coupe, couleur, routine_jour, routine_semaine, produits, soleil, sommeil, alimentation.
@@ -90,7 +100,7 @@ Les conseils viennent des fiches choisies : n'en invente pas d'autres.
 Ne présente jamais un savoir-faire, une hypothèse ou une tendance comme un fait prouvé : dis « d'après les coiffeurs », « c'est une hypothèse »,
 « c'est tendance en <mois année> ». Une tendance n'est jamais une recommandation de santé.
 Réponds uniquement par un objet JSON valide, sans texte autour :
-{"accroche": "...", "sujets": [{"pictogramme": "...", "titre": "...", "constat": "...", "consequence": "...", "action": "...", "zone": "...", "fiches": [0], "produit": ""}], "suite": "...", "selection": [{"id": 0, "pourquoi": "..."}]}"""
+{"accroche": "...", "sujets": [{"pictogramme": "...", "titre": "...", "constat": "...", "consequence": "...", "action": "...", "zone": "...", "fiches": [0], "produit": ""}], "affirmations": [{"observation_id": "...", "fiche_id": 0, "fiche_version": "...", "source_id": "...", "extrait": "...", "conditions": ["..."], "precautions": ["..."], "exclusions": ["..."], "limites": ["..."], "nature_affirmation": "...", "texte": "..."}], "suite": "...", "selection": [{"id": 0, "pourquoi": "..."}]}"""
 
 
 def _image(contenu: bytes) -> dict:
@@ -128,13 +138,63 @@ SCHEMA_ANALYSTE = _obj({
     "sourcils": S,
     "visage": _obj({"forme": S, "traits_marquants": {"type": "array", "items": S}, "etages": S, "largeur_hauteur": S, "symetrie": S}),
     "lunettes": S, "fiabilite": S, "limites": {"type": "array", "items": S}})
+# Lot 1D : d'où vient une observation. L'agent référence une observation, il ne décide pas de son
+# statut : c'est le serveur qui le résout, pour qu'aucun statut ne soit auto-attribué.
+PROVENANCES = ("photo", "declaration", "documentaire", "preference")
+
+# Les dix éléments de contrôle par affirmation. L'identifiant stable, le statut et la provenance
+# sont attribués par le SERVEUR : ils ne figurent pas dans ce que l'agent produit.
+_AFFIRMATION = _obj({
+    "observation_id": S,                       # ce que l'affirmation observe, par référence
+    "fiche_id": {"type": "integer"},
+    "fiche_version": S,
+    "source_id": S,
+    "extrait": S,                              # recopié mot pour mot de la fiche
+    "conditions": {"type": "array", "items": S},
+    "precautions": {"type": "array", "items": S},
+    "exclusions": {"type": "array", "items": S},
+    "limites": {"type": "array", "items": S},
+    "nature_affirmation": S,
+    "texte": S})
+
 SCHEMA_CONSEILLER = _obj({
     "accroche": S,
     "sujets": {"type": "array", "items": _obj({"pictogramme": {"type": "string", "enum": PICTOGRAMMES}, "titre": S, "constat": S, "consequence": S, "action": S,
                                                "zone": {"type": "string", "enum": ZONES}, "fiches": {"type": "array", "items": {"type": "integer"}},
                                                "produit": {"type": "string", "enum": PRODUITS + [""]}})},
     "suite": S,
+    "affirmations": {"type": "array", "items": _AFFIRMATION},
     "selection": {"type": "array", "items": _obj({"id": {"type": "integer"}, "pourquoi": S})}})
+
+
+_CHAMPS_AFFIRMATION = ("observation_id", "fiche_id", "fiche_version", "source_id", "extrait",
+                       "conditions", "precautions", "exclusions", "limites", "nature_affirmation",
+                       "texte")
+
+
+def identifier_affirmations(affirmations: list, observations: dict) -> list:
+    """Attribue l'identifiant stable et résout le statut et la provenance depuis les OBSERVATIONS.
+
+    Rien n'est fabriqué : une affirmation incomplète est refusée avec la liste de ses champs
+    manquants, et un statut proposé par l'agent est écrasé par celui du serveur."""
+    import hashlib
+    out = []
+    for a in affirmations or []:
+        manquants = [c for c in _CHAMPS_AFFIRMATION if a.get(c) in (None, "")]
+        if manquants:
+            out.append({"refusee": True, "motif": "champs manquants : %s" % ", ".join(manquants),
+                        "texte": str(a.get("texte") or "")[:120]})
+            continue
+        # identifiant stable : il ne dépend que du contenu de l'affirmation, pas de l'instant
+        graine = "|".join([str(a["observation_id"]), str(a["fiche_id"]), str(a["fiche_version"]),
+                           str(a["source_id"]), str(a["extrait"]), str(a["texte"])])
+        ident = "AFF-" + hashlib.sha256(graine.encode()).hexdigest()[:12]
+        obs = (observations or {}).get(a["observation_id"]) or {}
+        out.append({**{k: a[k] for k in _CHAMPS_AFFIRMATION},
+                    "affirmation_id": ident, "affirmation_version": 1,
+                    "statut_observation": obs.get("statut") or "Indéterminé",
+                    "provenance_observation": obs.get("provenance") or "indeterminee"})
+    return out
 
 
 def _compter(compteur: dict | None, r) -> None:
@@ -251,7 +311,7 @@ def _q_indispo():
 
 
 def nettoyer(conseil: dict, catalogue: list, registre: dict = None,
-             profil: dict = None, isoles=None) -> dict:
+             profil: dict = None, isoles=None, observations: dict = None) -> dict:
     """Ne garde que des fiches du catalogue, des zones connues et des textes de longueur raisonnable.
     Retire aussi tout champ par lequel l'agent se serait attribué une validation (contrôle après génération)."""
     conseil = {k: v for k, v in (conseil or {}).items() if k not in CHAMPS_INTERDITS}
@@ -283,17 +343,23 @@ def nettoyer(conseil: dict, catalogue: list, registre: dict = None,
     # le contrôle suspendrait toute la sortie. Il mesure et rapporte ce qu'il suspendrait ; l'appliquer
     # demande d'étendre le schéma d'abord. Rien n'est contourné : le contrôle n'est pas déclaré actif.
     import qualite
-    ctrl = qualite.controler_sortie_contenu({"sujets": sujets}, catalogue, registre, profil, isoles)
+    brutes = conseil.get("affirmations") or []
+    affirmations = identifier_affirmations(brutes, observations or {})
+    motifs_aff = [a["motif"] for a in affirmations if a.get("refusee")]
+    retenues = [a for a in affirmations if not a.get("refusee")]
+    if not brutes:
+        motifs_aff.append("ancienne réponse : aucune affirmation individualisée, rien n'est fabriqué")
+    ctrl = qualite.controler_sortie_contenu({"sujets": retenues or sujets}, catalogue, registre,
+                                            profil, isoles)
     points = [{"titre": s["titre"], "texte": s["constat"], "zone": s["zone"]} for s in sujets]      # pour les anciennes versions de l'app
     suite = mots(conseil.get("suite"), 30)
     return {"accroche": accroche, "sujets": sujets, "suite": suite, "texte": f"{accroche} {suite}".strip(),
             "points": points, "selection": selection[:24],
-            "controle_contenu": {"actif": False,
-                                 "raison_inactif": "le schéma des agents n'exige pas encore extrait, "
-                                                   "statut_observation et precautions par affirmation",
+            "controle_contenu": {"actif": bool(retenues),
+                                 "affirmations": retenues,
+                                 "motifs": motifs_aff + ctrl["motifs"],
                                  "suspendrait": ctrl["retires"],
-                                 "contradictions": ctrl["contradictions"],
-                                 "motifs": ctrl["motifs"]}}      # texte : anciennes versions de l'app
+                                 "contradictions": ctrl["contradictions"]}}      # texte : anciennes versions de l'app
 
 
 NOMS_VUES = {"face": "face", "cote": "côté", "menton_leve": "menton levé", "tete_baissee": "tête baissée"}

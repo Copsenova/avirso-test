@@ -269,10 +269,9 @@ def test_les_conseils_legitimes_ne_sont_pas_refuses():
 
 
 # --- Le contrôle n'est pas déclaré actif tant que le schéma ne le permet pas ---
-def test_le_controle_de_contenu_est_appele_mais_pas_applique():
-    """Il mesure et rapporte. L'appliquer suspendrait toute la sortie, car le schéma des agents
-    n'exige pas encore extrait, statut_observation ni precautions. Rien n'est contourné : le
-    rapport dit explicitement « actif: False » et pourquoi."""
+def test_une_ancienne_reponse_ne_declenche_pas_le_controle_et_le_dit():
+    """Révisé au lot 1D : le schéma exige désormais des affirmations individualisées. Une ancienne
+    réponse n'en a pas : le contrôle n'est pas actif pour elle, et rien n'est fabriqué."""
     import agents
     c = {"accroche": "Voici ce que je vois.", "suite": "On avance.",
          "sujets": [{"pictogramme": "visage", "titre": "Cheveux", "constat": "Fibre fine",
@@ -280,9 +279,25 @@ def test_le_controle_de_contenu_est_appele_mais_pas_applique():
                      "zone": "cheeks", "fiches": [700]}]}
     r = agents.nettoyer(c, CAT, REG)
     assert r["controle_contenu"]["actif"] is False
-    assert "schéma" in r["controle_contenu"]["raison_inactif"]
-    assert r["controle_contenu"]["suspendrait"], "le contrôle doit dire ce qu'il suspendrait"
+    assert r["controle_contenu"]["affirmations"] == []
+    assert "ancienne réponse" in " ".join(r["controle_contenu"]["motifs"])
     assert len(r["sujets"]) == 1, "la sortie existante n'est pas cassée"
+
+
+def test_une_reponse_avec_affirmations_active_le_controle():
+    import agents
+    a = {"observation_id": "OBS-1", "fiche_id": 700, "fiche_version": "2026-11",
+         "source_id": "METIER_X", "extrait": "Sécher les racines en premier",
+         "conditions": ["aucune"], "precautions": ["aucune"], "exclusions": ["aucune"],
+         "limites": ["ne dit rien de la repousse"], "nature_affirmation": "recommandation_professionnelle",
+         "texte": "Sécher les racines en premier donne du volume."}
+    c = {"accroche": "Voici.", "suite": "Suite.", "affirmations": [a],
+         "sujets": [{"pictogramme": "visage", "titre": "Cheveux", "constat": "Fibre fine",
+                     "consequence": "x", "action": "y", "zone": "cheeks", "fiches": [700]}]}
+    r = agents.nettoyer(c, CAT, REG, observations={"OBS-1": {"statut": "Estimé", "provenance": "photo"}})
+    assert r["controle_contenu"]["actif"] is True
+    aff = r["controle_contenu"]["affirmations"][0]
+    assert aff["affirmation_id"].startswith("AFF-") and aff["statut_observation"] == "Estimé"
 
 
 def test_le_controle_mesure_ce_qu_il_suspendrait():
@@ -294,3 +309,26 @@ def test_le_controle_mesure_ce_qu_il_suspendrait():
     r = agents.nettoyer(c, CAT, REG)
     motifs = " ".join(r["controle_contenu"]["motifs"])
     assert "diagnostic" in motifs or "prescription" in motifs, motifs
+
+
+def test_le_controle_lit_fiche_id_du_nouveau_schema():
+    """Lot 1D : les affirmations individualisées portent fiche_id et fiche_version, pas « fiches »."""
+    a = {"observation_id": "OBS-1", "fiche_id": 700, "fiche_version": "2026-11",
+         "source_id": "METIER_X", "extrait": "Sécher les racines en premier",
+         "conditions": [], "precautions": [], "exclusions": [], "limites": [],
+         "nature_affirmation": "recommandation_professionnelle",
+         "texte": "Sécher les racines en premier donne du volume.",
+         "statut_observation": "Estimé"}
+    r = Q.controler_affirmation(a, CAT, REG)
+    assert r["admissible"] is True, r["motifs"]
+
+
+def test_une_version_de_fiche_differente_est_refusee_au_nouveau_schema():
+    a = {"observation_id": "OBS-1", "fiche_id": 700, "fiche_version": "2026-09",
+         "source_id": "METIER_X", "extrait": "Sécher les racines en premier",
+         "conditions": [], "precautions": [], "exclusions": [], "limites": [],
+         "nature_affirmation": "x", "texte": "Sécher les racines en premier donne du volume.",
+         "statut_observation": "Estimé"}
+    r = Q.controler_affirmation(a, CAT, REG)
+    assert r["admissible"] is False
+    assert any("version" in m for m in r["motifs"])

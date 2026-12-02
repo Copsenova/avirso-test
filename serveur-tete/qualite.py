@@ -728,8 +728,14 @@ def controler_affirmation(a: dict, catalogue: list, registre: dict = None,
     if not texte:
         texte = " ".join(str(a.get(k) or "") for k in ("titre", "constat", "consequence", "action")).strip()
     extrait = str(a.get("extrait") or "")
-    fiches = a.get("fiches") or []
-    versions = a.get("versions") or {}
+    # Deux formes coexistent : « fiches » (liste, ancien format des sujets) et « fiche_id »
+    # (singulier, format des affirmations individualisées du lot 1D).
+    fiches = list(a.get("fiches") or [])
+    if a.get("fiche_id") not in (None, "") and a.get("fiche_id") not in fiches:
+        fiches.append(a["fiche_id"])
+    versions = dict(a.get("versions") or {})
+    if a.get("fiche_id") not in (None, "") and a.get("fiche_version"):
+        versions.setdefault(a["fiche_id"], a["fiche_version"])
     if catalogue is None:
         return {"admissible": False, "motifs": ["contrôleur indisponible : aucun catalogue transmis"]}
 
