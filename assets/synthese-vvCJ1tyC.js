@@ -1,0 +1,1 @@
+import"./synthese-VTv-F3c2.js";
