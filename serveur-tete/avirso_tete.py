@@ -59,6 +59,7 @@ image = (
     .add_local_file("serveur-tete/chapitres.py", "/root/chapitres.py")
     .add_local_file("serveur-tete/cerveau.py", "/root/cerveau.py")      # trame (1/12) : recherche dans la bibliothèque et contrôle des citations
     .add_local_file("serveur-tete/bibliotheque.py", "/root/bibliotheque.py")      # 2/12 : lecture seule de toute la bibliothèque (beaute.db)
+    .add_local_file("serveur-tete/qualite.py", "/root/qualite.py")      # lot 1A/1B : contrôle central de publication, exigé par bibliotheque.py et le point de service
     .add_local_file("serveur-tete/conseiller.py", "/root/conseiller.py")      # 2/12 : l'IA puise dans toute la bibliothèque pour la meilleure option
     .add_local_file("serveur-tete/savoir.json", "/root/savoir.json")
     .add_local_file("serveur-tete/atlas.json", "/root/atlas.json")      # pistes ATLAS de la bibliothèque (exporter_atlas.py, 28/11)
