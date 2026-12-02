@@ -22,3 +22,16 @@ def test_tout_import_local_du_point_de_service_est_embarque():
     standard = {"json", "sys", "time", "os", "io", "base64", "re", "math", "pathlib", "typing", "anthropic"}
     for mod in locaux - standard:
         assert mod + ".py" in EMBARQUES, "%s importé au point de service mais non embarqué" % mod
+
+
+def test_acces_est_dans_l_image():
+    """Lot 1E : sans acces.py dans l'image, les points /recommandations et /parcours échouent
+    à l'exécution, et aucun module ne peut consulter le registre. Le défaut de l'image du lot 1A
+    ne doit pas se reproduire."""
+    assert '.add_local_file("serveur-tete/acces.py", "/root/acces.py")' in SRC
+
+
+def test_le_point_de_service_passe_par_le_contrat_unique():
+    """Aucun module ne lit la base lui-même : le point de service appelle acces.servables."""
+    assert "acces.servables(" in SRC
+    assert "/recommandations" in SRC and "/parcours" in SRC

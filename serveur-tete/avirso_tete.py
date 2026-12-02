@@ -60,6 +60,7 @@ image = (
     .add_local_file("serveur-tete/cerveau.py", "/root/cerveau.py")      # trame (1/12) : recherche dans la bibliothèque et contrôle des citations
     .add_local_file("serveur-tete/bibliotheque.py", "/root/bibliotheque.py")      # 2/12 : lecture seule de toute la bibliothèque (beaute.db)
     .add_local_file("serveur-tete/qualite.py", "/root/qualite.py")      # lot 1A/1B : contrôle central de publication, exigé par bibliotheque.py et le point de service
+    .add_local_file("serveur-tete/acces.py", "/root/acces.py")      # lot 1E : contrat UNIQUE d'accès au registre commun, pour les sept modules
     .add_local_file("serveur-tete/conseiller.py", "/root/conseiller.py")      # 2/12 : l'IA puise dans toute la bibliothèque pour la meilleure option
     .add_local_file("serveur-tete/savoir.json", "/root/savoir.json")
     .add_local_file("serveur-tete/atlas.json", "/root/atlas.json")      # pistes ATLAS de la bibliothèque (exporter_atlas.py, 28/11)
@@ -372,6 +373,36 @@ def site():
     @web.get("/")
     def accueil():
         return {"service": "avirso-tete", "etat": "en marche", "analyse": AVEC_ANALYSE, "portrait": True, "guide_seul": True}
+
+    @web.get("/recommandations")
+    def recommandations(utilisateur: str = "", dossier: str = "", version: int = 0,
+                        module: str = "", zone: str = ""):
+        """Lot 1E §3 — la SEULE porte par laquelle un module obtient des recommandations.
+
+        Échec en mode fermé : registre absent, dossier inconnu, version inconnue, portée absente →
+        abstention explicite. Aucun contenu de repli, aucun retour silencieux vers savoir.json."""
+        import sys, os
+        sys.path.insert(0, "/root")
+        import acces, bibliotheque
+        base = None
+        if os.path.exists("/biblio/beaute.db"):
+            base = bibliotheque.ouvrir("/biblio/beaute.db")
+        r = acces.servables(base, utilisateur, dossier, version, module, zone or None)
+        # le registre n'est jamais renvoyé en entier : seulement la portée demandée
+        return {"module": module, "zone": zone, "temps": acces.MODULE_TEMPS.get(module),
+                "abstention": r["abstention"], "motif": r["motif"], "message": r["message"],
+                "recommandations": r["servables"]}
+
+    @web.get("/parcours")
+    def parcours():
+        """Les sept temps du visagiste et les cinq blocs de restitution. La trame est une
+        méthodologie fonctionnelle d'AVIRSO, pas une norme professionnelle validée."""
+        import sys
+        sys.path.insert(0, "/root")
+        import acces
+        return {"temps": [{"rang": r, "cle": c, "titre": t, "zones": list(z)} for r, c, t, z in acces.TEMPS],
+                "zones_complementaires": list(acces.ZONES_ANALYSE_COMPLEMENTAIRES),
+                "blocs": list(acces.BLOCS), "nature": acces.NATURE_TRAME}
 
     @web.post("/reveil")
     async def reveil():

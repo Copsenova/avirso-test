@@ -694,6 +694,75 @@ _FREQUENCES = [("tous les jours", 1), ("quotidien", 1), ("chaque jour", 1),
                ("jamais", 9), ("ne lave", 9), ("ne pas laver", 9)]
 
 
+# ============================================================================
+# Lot 1E §7 — les trois déformations fines : prescription implicite, inversion de causalité,
+# durcissement de modalité. Mesurées avant d'être traitées : le contrôleur laissait passer
+# « deux applications par jour », « va irriter » et l'inversion cause/effet.
+# Ces contrôles n'assouplissent AUCUN critère d'admission : ils n'ajoutent que des refus.
+# ============================================================================
+
+# Une posologie : une dose ou une fréquence chiffrée adressée à la personne.
+_POSOLOGIE = re.compile(
+    r"\b(?:\d+|une|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|demi|plusieurs)\s*"
+    r"(?:fois|applications?|prises?|gouttes?|pressions?|noisettes?|doses?|"
+    r"comprim[eé]s?|cuill[eè]r\w*|ml\b|mg\b)\s*(?:par|/|à|au|le|chaque)?\s*"
+    r"(?:jour|journ[eé]e|semaine|mois|soir|matin|repas)?", re.I)
+
+# La modalité d'une source : ce qu'elle présente comme possible, non comme certain.
+_MODAL_SOURCE = re.compile(r"\b(?:peut|peuvent|pourrait|pourraient|est susceptible|sont susceptibles|"
+                           r"risque de|risquent de|parfois|chez certain\w*|dans certains cas)\b", re.I)
+# La même chose affirmée comme certaine.
+_MODAL_DUR = re.compile(r"\b(?:va|vont|provoque|provoquent|entra[iî]ne|entra[iî]nent|cause|causent|"
+                        r"rend|rendent|ab[iî]me|ab[iî]ment|irrite|irritent|d[eé]truit|d[eé]truisent)\b", re.I)
+
+# « A aide à B », « A désobstrue B », « A protège B » : le sens de la relation, tel que la source l'écrit.
+_CAUSALE = re.compile(r"\b([a-zà-öø-ÿ'’\- ]{3,40}?)\s+(?:aide à |permet de |sert à |contribue à )?"
+                      r"(d[eé]sobstrue|d[eé]bouche|nettoie|hydrate|prot[eè]ge|renforce|apaise|"
+                      r"stimule|r[eé]pare|lisse|d[eé]finit|fixe)\w*\s+"
+                      r"([a-zà-öø-ÿ'’\- ]{3,40})", re.I)
+
+
+def posologie_implicite(texte: str, appui: str) -> str:
+    """Une dose ou une fréquence chiffrée qui n'est pas dans la source est une prescription implicite.
+    Rend le fragment, sinon une chaîne vide."""
+    for m in _POSOLOGIE.finditer(texte or ""):
+        frag = m.group(0).strip()
+        if frag and frag.lower() not in (appui or "").lower():
+            return frag
+    return ""
+
+
+def modalite_durcie(texte: str, appui: str) -> bool:
+    """La source dit « peut irriter », l'affirmation dit « va irriter » : le possible devient certain."""
+    if not _MODAL_SOURCE.search(appui or ""):
+        return False
+    if _MODAL_SOURCE.search(texte or ""):
+        return False
+    return bool(_MODAL_DUR.search(texte or ""))
+
+
+def _relations(t: str) -> set:
+    """Les relations causales écrites dans un texte, réduites à (sujet, verbe, objet) en racines."""
+    out = set()
+    for m in _CAUSALE.finditer(t or ""):
+        a, v, b = (_mots(m.group(1)), m.group(2).lower()[:6], _mots(m.group(3)))
+        if a and b:
+            out.add((frozenset(a), v, frozenset(b)))
+    return out
+
+
+def causalite_inversee(texte: str, appui: str) -> str:
+    """La source écrit « A agit sur B », l'affirmation écrit « B agit sur A ». Rend le verbe inversé."""
+    src = _relations(appui)
+    if not src:
+        return ""
+    for a, v, b in _relations(texte):
+        for sa, sv, sb in src:
+            if sv == v and (a & sb) and (b & sa) and not (a & sa):
+                return v
+    return ""
+
+
 def _mots(t: str) -> set:
     return {m for m in re.findall(r"[a-zà-öø-ÿ]{3,}", (t or "").lower()) if m not in _VIDES}
 
@@ -783,6 +852,15 @@ def controler_affirmation(a: dict, catalogue: list, registre: dict = None,
         if not _ABSOLU.search(appui):
             motifs.append("terme absolu « %s » absent de la source" % m.group(0))
             break
+    # 4bis. les trois déformations fines du lot 1E
+    frag = posologie_implicite(texte, appui)
+    if frag:
+        motifs.append("posologie « %s » absente de la source : prescription implicite" % frag)
+    if modalite_durcie(texte, appui):
+        motifs.append("modalité durcie : la source dit que c'est possible, l'affirmation l'affirme")
+    inv = causalite_inversee(texte, appui)
+    if inv:
+        motifs.append("causalité inversée sur « %s » : la source dit l'inverse" % inv)
 
     # 5. conditions d'application
     if not isinstance(profil, (dict, type(None))):
@@ -907,6 +985,7 @@ def controler_sortie_contenu(conseil: dict, catalogue: list, registre: dict = No
 
 USAGE_VEILLE = "veille"              # documentation interne : jamais un conseil
 USAGE_PEDAGOGIQUE = "pedagogique"    # explication non normative, après vérification
+USAGE_ARCHIVE = "archive"            # conservé, jamais publié ni conseillé
 
 # Fiches écartées du conseil personnalisé, avec leur motif. Rien n'est supprimé de la base.
 HORS_CONSEIL = {
@@ -918,18 +997,27 @@ HORS_CONSEIL = {
     643: (USAGE_VEILLE, "veille concurrentielle"),
     644: (USAGE_VEILLE, "veille concurrentielle"),
     645: (USAGE_VEILLE, "veille concurrentielle ; contenu de santé sur source commerciale"),
-    646: ("examen", "porte sur la mesure du visage : à examiner individuellement"),
-    647: ("examen", "affirme ce qui est « jugé attirant » : hors conseil jusqu'à examen"),
-    648: ("examen", "affirme ce qui est « jugé attirant » : hors conseil jusqu'à examen"),
+    646: (USAGE_PEDAGOGIQUE, "analyse critique de la mesure du visage : candidate à un usage "
+                             "pédagogique non normatif, après vérification documentaire, droits "
+                             "et validation humaine (décision lot 1E)"),
+    647: (USAGE_ARCHIVE, "affirme ce qui est « jugé attirant » : archive, hors conseil et hors "
+                         "publication (décision lot 1E)"),
+    648: (USAGE_ARCHIVE, "affirme ce qui est « jugé attirant » : archive, hors conseil et hors "
+                         "publication (décision lot 1E)"),
     649: (USAGE_PEDAGOGIQUE, "réfute les canons classiques : candidate à un usage pédagogique non "
                              "normatif, après vérification"),
     650: (USAGE_PEDAGOGIQUE, "réfute les canons : candidate à un usage pédagogique non normatif, "
                              "après vérification"),
-    651: ("examen", "canons et visages chinois : à examiner individuellement"),
-    652: ("examen", "inclinaison de l'œil : à examiner individuellement"),
+    651: (USAGE_PEDAGOGIQUE, "réfute l'application des canons sur une population mesurée : "
+                             "candidate à un usage pédagogique non normatif, après vérification "
+                             "documentaire, droits et validation humaine (décision lot 1E)"),
+    652: (USAGE_ARCHIVE, "petite expérience sur visages retouchés : archive, hors conseil et hors "
+                         "publication (décision lot 1E)"),
     653: (USAGE_PEDAGOGIQUE, "réfute l'idée qu'il faille remonter le coin externe : candidate à un "
                              "usage pédagogique non normatif, après vérification"),
-    654: ("examen", "dépendance de la mesure à la photo : à examiner individuellement"),
+    654: (USAGE_PEDAGOGIQUE, "limite méthodologique : la mesure des angles dépend de la pose ; "
+                             "candidate à un usage pédagogique non normatif, et à examiner pour le "
+                             "contrôle de qualité des prises de vue (décision lot 1E)"),
 }
 
 # Ce qu'aucune sortie ne doit porter, quelle que soit sa source.
@@ -956,6 +1044,8 @@ def usage_autorise(fiche_id, usage: str = RECOMMANDATION) -> tuple:
         if usage in (USAGE_PEDAGOGIQUE, USAGE_VEILLE):
             return True, motif
         return False, "usage pédagogique non normatif seulement, après vérification : %s" % motif
+    if reserve == USAGE_ARCHIVE:
+        return False, "archive : hors conseil et hors publication : %s" % motif
     if reserve == "examen":
         # tant qu'elle n'est pas examinée individuellement, aucun usage n'est ouvert
         return False, "en attente d'examen individuel : %s" % motif

@@ -25,10 +25,21 @@ def test_les_trois_fiches_qui_refutent_les_canons_sont_candidates_au_pedagogique
         assert "non normatif" in motif and "vérification" in motif
 
 
-def test_les_autres_fiches_sur_l_attractivite_restent_hors_conseil():
-    for i in (646, 647, 648, 651, 652, 654):
+def test_les_trois_fiches_pedagogiques_du_lot_1E():
+    """Décision du lot 1E : #646, #651 et #654 rejoignent les candidates pédagogiques — elles
+    critiquent la mesure, réfutent les canons ou posent une limite méthodologique. Jamais en conseil."""
+    for i in (646, 651, 654):
         assert Q.usage_autorise(i, Q.RECOMMANDATION)[0] is False, i
-        assert Q.usage_autorise(i, Q.USAGE_PEDAGOGIQUE)[0] is False, i
+        ok, motif = Q.usage_autorise(i, Q.USAGE_PEDAGOGIQUE)
+        assert ok is True, i
+        assert "non normatif" in motif
+
+
+def test_les_trois_fiches_archivees_du_lot_1E():
+    """Décision du lot 1E : #647, #648 et #652 sont des archives — aucun usage, aucune publication."""
+    for i in (647, 648, 652):
+        for u in (Q.RECOMMANDATION, Q.SIMULATION, Q.USAGE_PEDAGOGIQUE, Q.USAGE_VEILLE):
+            assert Q.usage_autorise(i, u)[0] is False, (i, u)
 
 
 def test_une_fiche_ordinaire_nest_pas_concernee():
