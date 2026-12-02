@@ -332,10 +332,27 @@ def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seu
         if os.path.exists("/biblio/beaute.db"):      # toute la bibliothèque, en lecture seule, pour la sélection faite par le code
             import bibliotheque
             base = bibliotheque.ouvrir("/biblio/beaute.db")
-        r = agents.analyser(anthropic.Anthropic(), photos, json.load(open("/root/savoir.json", encoding="utf-8")), reponses,
-                            styles=json.load(open("/root/catalogue.json", encoding="utf-8")), atlas=json.load(open("/root/atlas.json", encoding="utf-8")),
+        # Lot 1A : contrôle central et obligatoire avant que le moindre contenu nourrisse un conseil.
+        # Les fiches et l'atlas passent par qualite.publiable ; ce qui n'a pas de preuve admissible est écarté
+        # du conseil (rien n'est supprimé de la base, l'élément reste consultable et motivé dans la bibliothèque).
+        import qualite
+        reg = bibliotheque.registre(base) if base is not None else {}
+        # Deux régimes, pour une raison mesurable et non arbitraire :
+        #  - savoir.json : chaque fiche a une clé résolue dans le registre sources_lues (207 sources).
+        #    Dispositif transitoire PROFIL_SOURCE, en attendant la relecture humaine.
+        #  - atlas.json : aucune source dans le registre, et les 88 éléments se déclarent « non vérifié ».
+        #    Profil cible PROFIL_PROGRESSIF, usage recommandation : les deux fiches « rasage » sont des
+        #    gestes de risque santé, donc refusées sans dérogation possible.
+        fiches, ecartees = qualite.filtrer(json.load(open("/root/savoir.json", encoding="utf-8")),
+                                           qualite.PROFIL_SOURCE, reg, usage=qualite.RECOMMANDATION)
+        atlas, atlas_ecartes = qualite.filtrer(json.load(open("/root/atlas.json", encoding="utf-8")),
+                                               qualite.PROFIL_PROGRESSIF, reg, usage=qualite.RECOMMANDATION)
+        r = agents.analyser(anthropic.Anthropic(), photos, fiches, reponses,
+                            styles=json.load(open("/root/catalogue.json", encoding="utf-8")), atlas=atlas,
                             guide_seul=guide_seul, vues=vues, attendre_reponses=attente_reponses(jeton) if jeton else None, biblio=base)
         r["secondes"] = round(time.time() - t0, 1)
+        r["controle_publication"] = {"fiches": {"profil": "source", "ecartees": ecartees},
+                                     "atlas": {"profil": "progressif", "ecartes": atlas_ecartes}}
         return r
     except Exception as e:
         return {"ok": False, "erreur": "l'analyse a échoué", "detail": f"{type(e).__name__}: {str(e)[:300]}"}

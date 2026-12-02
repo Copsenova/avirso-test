@@ -1,0 +1,400 @@
+"""Lot 1A — contrôle central et obligatoire avant toute publication.
+
+Neuf critères évalués INDÉPENDAMMENT (§4 de l'autorisation du 02/12/2026) :
+présence de la donnée, traçabilité documentaire, vérification de la source, exactitude de l'extrait,
+pertinence scientifique, applicabilité au profil, validation humaine effective, droits de réutilisation,
+autorisation de publication.
+
+Trois règles non négociables :
+  - un statut DRAFT, une URL ou une consigne IA ne constituent JAMAIS une validation ;
+  - aucune IA ne peut s'attribuer une validation humaine ;
+  - en l'absence de connaissance admissible, on s'abstient explicitement au lieu d'inventer un conseil.
+
+Aucune donnée n'est supprimée ici : ce module lit et décide, il n'écrit rien.
+"""
+import re
+
+CRITERES = ["donnee_presente", "tracabilite_documentaire", "source_verifiee", "extrait_exact",
+            "pertinence_scientifique", "applicabilite_profil", "validation_humaine",
+            "droits_reutilisation", "autorisation_publication"]
+
+# Un critère faux bloque la publication. Un critère indécidable (None) la bloque aussi lorsqu'il est bloquant :
+# on ne publie pas ce qu'on ne sait pas juger.
+# Deux profils de blocage. Le profil complet est la cible du cahier des charges ; le profil « source » est
+# ce qui peut être appliqué aujourd'hui sans désactiver des contenus qui satisfont réellement aux critères
+# de preuve (mesure du 02/12/2026 : le profil complet bloque les 200 fiches sourcées faute de relecture
+# humaine enregistrée, donc son activation suppose d'abord cette relecture).
+PROFIL_SOURCE = ["donnee_presente", "tracabilite_documentaire"]
+PROFIL_COMPLET = ["donnee_presente", "tracabilite_documentaire", "source_verifiee", "validation_humaine",
+                  "droits_reutilisation", "autorisation_publication"]
+BLOQUANTS = PROFIL_COMPLET
+
+CHAMPS_TEXTE = ["texte", "description_fr", "description", "statement", "contenu", "name_fr", "titre"]
+CHAMPS_SOURCE = ["source", "source_url", "official_url", "cosing_url", "evidence_url", "url"]
+CHAMPS_DOC = ["source_document", "document", "origine"]
+CHAMPS_STATUT = ["review_state", "quality_status", "verification_status", "status", "review_status",
+                 "editorial_status", "statut_publication", "publication_state", "publication_status"]
+CHAMPS_RELECTEUR = ["reviewer", "relecteur", "validated_by", "valide_par"]
+CHAMPS_DATE = ["reviewed_at", "validated_on", "date_validation", "relu_le"]
+CHAMPS_DROITS = ["droits", "source_rights", "license_claim", "licence", "rights_status", "license"]
+CHAMPS_PUBLICATION = ["publication", "publication_allowed", "autorisation_publication"]
+
+# Un brouillon, une attente ou une négation : jamais une validation.
+ATTENTE = re.compile(r"draft|brouillon|pending|candidat|préliminaire|prelim|todo|à (vérifier|confirmer|relire|identifier)|"
+                     r"non[_ ]?(valid|verif|vérif|confirm)|not[_ ]?(verified|cleared|validated)|requires?|required|"
+                     r"blocked|revalid|^0$|^false$|^non$|open|partial", re.I)
+APPROBATION = re.compile(r"approved|approuv|validé|valide[^z]|conforme|checked|vérifié|verifie|publiable|autoris", re.I)
+
+# Identités non humaines : aucune ne peut porter une validation humaine.
+IA = re.compile(r"\b(claude|gpt|chatgpt|openai|anthropic|gemini|llama|mistral|perplexity|copilot|bot|"
+                r"ia|ai|assistant|agent|mod[eè]le|model|auto|automatique|script|pipeline|system|systeme)\b", re.I)
+
+# Une « source » qui est en réalité un message collé dans une conversation n'est pas une source documentaire.
+NON_DOCUMENTAIRE = re.compile(r"texte coll|message conversation|conversation\s*:|coller|presse-papier|^note\b|"
+                              r"sans source|sans lien|lien exact", re.I)
+
+# Une clé d'identifiant (MAYO_ACNE, COSING_OBF) n'est pas un libellé de provenance : elle ne vaut que si le
+# registre la résout. Un libellé en clair (« Catalogue AVIRSO ») est une provenance déclarée.
+CLE_SOURCE = re.compile(r"^[A-Z0-9][A-Z0-9_.\-]{2,}$")
+
+# Déclarations rapportées mais non auditées indépendamment.
+NON_AUDITE = re.compile(r"not[_ ]independently[_ ]verified|non[_ ]audit|reported[_ ]not|déclaration non", re.I)
+
+# Hiérarchie de preuve : du plus fort au plus faible. Hors de cette liste, on ne tranche pas.
+NIVEAUX_PREUVE = ["autorité sanitaire", "santé publique", "dermatologie", "étude", "métier",
+                  "encyclopédie", "presse", "commercial"]
+
+CONSEIL_INTERDIT = "je te conseille"
+LIMITE_RESEAU = "vérification en ligne non exécutée : accès réseau indisponible"
+
+
+def _prem(e: dict, noms: list) -> str:
+    for n in noms:
+        v = e.get(n)
+        if v not in (None, ""):
+            return str(v)
+    return ""
+
+
+def evaluer(e: dict, registre: dict = None, usage: str = None) -> dict:
+    """Les neuf critères d'un élément, chacun True, False ou None (indécidable). N'écrit rien.
+
+    `registre` résout les clés de source (table sources_lues : id -> editeur, titre, url, niveau, lu_le).
+    Sans registre, une clé de source ne prouve rien : on n'invente aucune correspondance.
+    """
+    texte, src, doc = _prem(e, CHAMPS_TEXTE), _prem(e, CHAMPS_SOURCE), _prem(e, CHAMPS_DOC)
+    statut, relecteur, date = _prem(e, CHAMPS_STATUT), _prem(e, CHAMPS_RELECTEUR), _prem(e, CHAMPS_DATE)
+    droits, publi = _prem(e, CHAMPS_DROITS), _prem(e, CHAMPS_PUBLICATION)
+    verif = _prem(e, ["verification", "verification_status"])
+    reg = (registre or {}).get(src) or {}      # la clé de source résolue contre le registre, si elle y est
+    if reg and not src.startswith("http"):
+        src = str(reg.get("url") or src)
+    r = {}
+
+    r["donnee_presente"] = bool(texte.strip())
+
+    # Traçabilité : il faut une source documentaire réelle. Un texte collé en conversation n'en est pas une.
+    if NON_DOCUMENTAIRE.search(doc) or NON_DOCUMENTAIRE.search(src):
+        r["tracabilite_documentaire"] = False
+    elif src.startswith("http") or (doc and not NON_DOCUMENTAIRE.search(doc)):
+        r["tracabilite_documentaire"] = True
+    elif src.strip() and not CLE_SOURCE.match(src.strip()):
+        # provenance déclarée en clair (un catalogue original, un référentiel nommé) : suffit pour un
+        # inventaire, jamais pour une recommandation, qui exige en plus source_verifiee.
+        r["tracabilite_documentaire"] = True
+    else:
+        r["tracabilite_documentaire"] = False
+
+    # Validation humaine : approbation explicite + relecteur non IA + date. DRAFT, URL et consigne ne valent rien.
+    humaine = bool(statut and not ATTENTE.search(statut) and APPROBATION.search(statut)
+                   and relecteur and not IA.search(relecteur) and date)
+
+    # Vérification de la source. Une URL seule ne prouve rien : elle existe, mais qu'elle dise bien cela
+    # reste à contrôler. Ce contrôle est satisfait quand un relecteur humain a approuvé l'élément AVEC sa
+    # source, ou quand un champ de vérification l'atteste. Une déclaration non auditée ne suffit jamais.
+    if NON_AUDITE.search(verif) or NON_AUDITE.search(droits):
+        r["source_verifiee"] = False
+    elif verif and APPROBATION.search(verif):
+        r["source_verifiee"] = True
+    elif src.startswith("http") and humaine:
+        r["source_verifiee"] = True
+    else:
+        # Pas encore contrôlée : on ne tranche pas. Seule une déclaration explicitement non auditée
+        # (traitée plus haut) vaut False, car elle seule prouve l'absence de vérification.
+        r["source_verifiee"] = None
+
+    # Exactitude de l'extrait : vraie seulement si un contrôle a été enregistré.
+    extrait = _prem(e, ["extrait", "quote", "citation", "extrait_verifie"])
+    r["extrait_exact"] = True if (extrait and texte and extrait.strip() in texte) else (None if texte else False)
+
+    niveau = (_prem(e, ["niveau", "evidence_level", "niveau_preuve"]) or str(reg.get("niveau") or "")).lower()
+    r["pertinence_scientifique"] = True if niveau in NIVEAUX_PREUVE else None
+
+    profil = _prem(e, ["applicabilite", "profil", "scope", "portee_exacte", "verified_scope"])
+    r["applicabilite_profil"] = True if profil else None
+
+    r["validation_humaine"] = humaine          # aucune IA ne s'attribue une validation humaine
+
+    # Les droits se jugent selon ce qu'on fait du contenu (référencement, citation, reproduction,
+    # données, image, animation, inventaire factuel). UNKNOWN n'est jamais une autorisation implicite.
+    r["droits_reutilisation"] = droits_suffisants(e, _usage_droits(usage))
+
+    if not publi or ATTENTE.search(publi):
+        r["autorisation_publication"] = False
+    else:
+        r["autorisation_publication"] = bool(APPROBATION.search(publi))
+
+    return {k: r[k] for k in CRITERES}
+
+
+def quarantaine(e: dict, isoles: dict = None) -> str:
+    """Motif d'isolement s'il y en a un. Un élément isolé ne sort jamais, quels que soient ses autres critères.
+
+    `isoles` est la table avirso_relations_isolees lue en base : (table, clé) -> motif. La quarantaine est
+    ainsi effective et pas seulement enregistrée : un élément isolé est refusé par le contrôle de publication.
+    """
+    direct = _prem(e, ["quarantaine", "isole", "isolement"])
+    if direct:
+        return direct
+    if isoles == QUARANTAINE_INDISPONIBLE:
+        t = str(e.get("_table") or e.get("table") or "")
+        if t in TABLES_SOUS_QUARANTAINE:
+            return "quarantaine indisponible : la table avirso_relations_isolees n'a pas pu être lue"
+        return ""
+    if isoles:
+        t = str(e.get("_table") or e.get("table") or "")
+        for k in ("id", "cle", "rowid", "slug"):
+            if e.get(k) not in (None, ""):
+                m = isoles.get((t, str(e[k])))
+                if m:
+                    return m
+    return ""
+
+
+def publiable(e: dict, profil=None, registre: dict = None, isoles=None, usage: str = None) -> bool:
+    """Décision unique et obligatoire. Tout ce qui n'est pas prouvé admissible est refusé.
+    La quarantaine bloque dans tous les profils, et une source non auditée aussi."""
+    if quarantaine(e, isoles):
+        return False
+    r = evaluer(e, registre, usage)
+    if r["source_verifiee"] is False:          # déclaration non auditée : bloquée dans tous les profils
+        return False
+    exiges = _resoudre(e, profil, usage)
+    if usage in (INVENTAIRE, EXPLORATION, SIMULATION) and affirme_sans_preuve(e, registre):
+        exiges = _PROGRESSIF[(RECOMMANDATION, risque(e))]   # il affirme : il lui faut les preuves d'un conseil
+    return all(r[k] is True for k in exiges)
+
+
+def refus(e: dict, profil=None, registre: dict = None, isoles=None, usage: str = None) -> list:
+    """Les critères bloquants qui ne sont pas satisfaits, pour pouvoir l'expliquer sans deviner."""
+    if quarantaine(e, isoles):
+        return ["quarantaine: " + quarantaine(e, isoles)]
+    r = evaluer(e, registre, usage)
+    return [k for k in _resoudre(e, profil, usage) if r[k] is not True]
+
+
+def filtrer(elements: list, profil=None, registre: dict = None, isoles=None, usage: str = None) -> tuple:
+    """Rend (les publiables, le nombre d'écartés). Aucune donnée n'est supprimée : les écartés restent en base."""
+    gardes = [e for e in elements if publiable(e, profil, registre, isoles, usage)]
+    return gardes, len(elements) - len(gardes)
+
+
+def abstention(sujet: str) -> str:
+    """Ce qu'on affiche quand aucune connaissance admissible n'existe. Jamais un conseil inventé."""
+    return (f"Je n'ai pas de source vérifiée et relue sur {sujet}, donc je ne dis rien là-dessus. "
+            f"Ce que j'ai en réserve n'est pas encore relu : je préfère te le dire plutôt que de l'inventer.")
+
+
+# ============================================================================
+# Arbitrage du 02/12/2026 : usages, risque, profil progressif, défaillance fermée.
+# ============================================================================
+
+# Les quatre usages d'un contenu. Un élément autorisé en inventaire ne l'est pas pour autant en recommandation.
+INVENTAIRE = "inventaire"        # existence et description d'un élément
+EXPLORATION = "exploration"      # choix libre de la personne
+SIMULATION = "simulation"        # représentation illustrative sur sa photo
+RECOMMANDATION = "recommandation"  # proposition personnalisée : preuves admissibles exigées
+
+# Sentinelle : la table de quarantaine n'a pas pu être lue. Ce n'est pas « quarantaine vide ».
+QUARANTAINE_INDISPONIBLE = "__quarantaine_indisponible__"
+
+# Tables dont les relations ne sont pas résolues : sans quarantaine lisible, elles ne s'exploitent pas.
+TABLES_SOUS_QUARANTAINE = {"gb_ingredients"}
+
+# Trois niveaux de risque. Le niveau d'exigence en dépend.
+RISQUE_SANTE, RISQUE_COURANT, RISQUE_ESTHETIQUE = "sante", "courant", "esthetique"
+
+# Santé, sécurité, contre-indications et gestes potentiellement dommageables.
+SANTE_MOTS = re.compile(
+    r"irritation|irrit|br[ûu]lure|allerg|contre[- ]indic|grossesse|enceinte|dermat|ecz[eé]ma|psoriasis|"
+    r"infection|cicatris|saign|plaie|lésion|lesion|acn[eé]|rosac|alop[eé]c|pelade|teigne|"
+    r"m[eé]dicament|ordonnance|r[eé]tino[iï]d|adapal[eè]ne|tr[eé]tino[iï]ne|peroxyde|hydroquinone|"
+    r"acide (salicylique|glycolique|azela[iï]que|tricholoroac)|peeling|laser|d[eé]frisage|soude|"
+    r"d[eé]coloration|javel|ammonium|thioglycolate|rasage|raser|[eé]pilation|cire chaude|"
+    r"m[eé]decin|dermatologue|pharmacien|toxicit|surdosage|effet secondaire|dommage|danger|risque",
+    re.I)
+
+MENTION_SOURCEE = "Sourcé, non relu"
+MENTION_VALIDEE = "Relu et validé"
+MENTION_INVENTAIRE = "Inventaire, sans affirmation vérifiée"
+
+# Une affirmation d'effet, dans un contenu qui n'est censé qu'inventorier.
+AFFIRMATION = re.compile(r"\b(affine|corrige|amincit|rajeunit|allonge|élargit|elargit|équilibre|equilibre|"
+                         r"compense|masque|efface|r[eé]duit|augmente|am[eé]liore|gu[eé]rit|emp[eê]che|"
+                         r"convient (?:parfaitement|id[eé]alement)|idéal pour|adapt[eé] (?:aux?|à) (?:votre|ton))\b", re.I)
+
+
+def risque(e: dict) -> str:
+    """Le niveau de risque d'un contenu, d'après ce qu'il dit et ce que la base déclare. N'invente rien."""
+    nature = _prem(e, ["nature"]).lower()
+    niveau = _prem(e, ["niveau", "evidence_level"]).lower()
+    texte = " ".join([_prem(e, CHAMPS_TEXTE), _prem(e, ["sujet", "domaine", "titre"])])
+    if "médical" in nature or "medical" in nature or niveau in ("autorité sanitaire", "santé publique"):
+        return RISQUE_SANTE
+    if SANTE_MOTS.search(texte):
+        return RISQUE_SANTE
+    if niveau in NIVEAUX_PREUVE or nature:
+        return RISQUE_COURANT
+    return RISQUE_ESTHETIQUE
+
+
+# Profil progressif : les critères exigés dépendent de l'usage ET du risque.
+PROFIL_PROGRESSIF = "__progressif__"
+
+_PROGRESSIF = {
+    # usage                       risque              critères bloquants
+    (INVENTAIRE, RISQUE_ESTHETIQUE): ["donnee_presente", "tracabilite_documentaire", "droits_reutilisation"],
+    (INVENTAIRE, RISQUE_COURANT): ["donnee_presente", "tracabilite_documentaire", "droits_reutilisation"],
+    (INVENTAIRE, RISQUE_SANTE): PROFIL_COMPLET,
+    (RECOMMANDATION, RISQUE_ESTHETIQUE): ["donnee_presente", "tracabilite_documentaire", "source_verifiee",
+                                          "droits_reutilisation"],
+    (RECOMMANDATION, RISQUE_COURANT): ["donnee_presente", "tracabilite_documentaire", "source_verifiee",
+                                       "pertinence_scientifique", "droits_reutilisation"],
+    (RECOMMANDATION, RISQUE_SANTE): PROFIL_COMPLET,
+}
+
+
+def criteres_exiges(e: dict, usage: str = RECOMMANDATION) -> list:
+    """Les critères bloquants pour cet élément dans cet usage. La sécurité ne connaît aucune dérogation."""
+    u = INVENTAIRE if usage in (INVENTAIRE, EXPLORATION, SIMULATION) else RECOMMANDATION
+    return _PROGRESSIF[(u, risque(e))]
+
+
+def affirme_sans_preuve(e: dict, registre: dict = None) -> bool:
+    """Un inventaire qui affirme un effet sort de l'inventaire : il lui faut les preuves d'une recommandation."""
+    return bool(AFFIRMATION.search(_prem(e, CHAMPS_TEXTE)))
+
+
+def validation_authentifiee(e: dict) -> bool:
+    """Validation humaine sécurisée : identité authentifiée (reviewer_id) ET historique d'approbation,
+    aucun des deux ne pouvant être une identité technique. Aucune IA ne peut s'en attribuer une."""
+    ident = _prem(e, ["reviewer_id", "validated_by_id", "identifiant_relecteur"])
+    hist = _prem(e, ["approval_history", "historique_approbation", "historique"])
+    if not ident or not hist or IA.search(ident) or IA.search(hist):
+        return False
+    r = evaluer(e)
+    return r["validation_humaine"] is True
+
+
+def mention(e: dict, registre: dict = None) -> str:
+    """Ce qu'on peut écrire d'un contenu. Une fiche sourcée n'est JAMAIS annoncée comme validée."""
+    r = evaluer(e, registre)
+    if r["validation_humaine"] is True:
+        return MENTION_VALIDEE
+    if r["tracabilite_documentaire"] is True:
+        return MENTION_SOURCEE
+    return MENTION_INVENTAIRE
+
+
+def controler_sortie(conseil: dict, fiches_autorisees: set) -> tuple:
+    """Contrôle APRÈS génération : un agent ne peut ni citer une fiche non autorisée, ni s'attribuer
+    une validation. Rend (le conseil nettoyé, la liste des identifiants retirés)."""
+    propre = dict(conseil)
+    retires = []
+    if isinstance(propre.get("fiches"), list):
+        gardees = []
+        for f in propre["fiches"]:
+            ident = f.get("id") if isinstance(f, dict) else f
+            (gardees if ident in fiches_autorisees else retires).append(f if ident in fiches_autorisees else ident)
+        propre["fiches"] = gardees
+    for champ in ("validation", "valide", "validated", "approbation", "relecture"):
+        if champ in propre:
+            propre.pop(champ)          # aucune IA ne s'attribue une validation humaine
+    return propre, retires
+
+
+def animation_activable(a: dict) -> bool:
+    """Une animation ne devient une explication scientifique personnalisée qu'après relecture humaine.
+    Non relue, ou relue par une identité technique : non activable."""
+    if not a.get("relue"):
+        return False
+    rel = a.get("relecteurs") or []
+    if not rel or any(IA.search(str(x)) for x in rel):
+        return False
+    return bool(_prem(a, ["relue_le", "reviewed_at", "date_relecture"]))
+
+
+# ============================================================================
+# Arbitrage final du 02/12/2026.
+# ============================================================================
+
+# La sécurité ne connaît aucune dérogation : dans TOUS les profils, un contenu de risque santé exige au
+# minimum un niveau de preuve reconnu. Un contenu déclaré « non vérifié » n'en a pas, donc il est refusé,
+# même s'il porte l'URL d'une société savante.
+SECURITE_MINIMUM = ["donnee_presente", "tracabilite_documentaire", "pertinence_scientifique"]
+
+# Les droits ne se jugent pas en bloc : ils dépendent de ce qu'on fait du contenu.
+USAGES_DROITS = {
+    # usage                 ce qu'il exige
+    "inventaire_factuel": "fait",        # un nom, une existence : non protégeable, une provenance suffit
+    "referencement": "source",           # citer l'existence d'une source et y renvoyer
+    "citation": "source",                # extrait court attribué
+    "donnees": "licence",                # exploiter un jeu de données
+    "reproduction": "licence",           # reproduire un texte ou une fiche
+    "image": "licence",                  # reproduire une image
+    "animation": "licence",              # réutiliser dans une animation
+}
+
+# Une mention de droits qui ne dit rien : jamais une autorisation.
+DROITS_VIDES = re.compile(r"^\s*(unknown|inconnu|n/?a|non d[eé]termin|à v[eé]rifier|a verifier|tbd|\?+)\s*$", re.I)
+
+
+def droits_suffisants(e: dict, usage_droits: str = "reproduction") -> bool:
+    """Les droits sont-ils établis pour CET usage ? UNKNOWN n'est jamais une autorisation implicite."""
+    exigence = USAGES_DROITS.get(usage_droits, "licence")
+    droits = _prem(e, CHAMPS_DROITS)
+    if droits and (DROITS_VIDES.match(droits) or ATTENTE.search(droits) or NON_AUDITE.search(droits)):
+        return False
+    src = _prem(e, CHAMPS_SOURCE) or _prem(e, CHAMPS_DOC)
+    if exigence == "fait":
+        return bool(src.strip())                      # un fait brut : la provenance suffit
+    if exigence == "source":
+        return bool(src.strip()) and not NON_DOCUMENTAIRE.search(src)
+    return bool(droits.strip())                        # licence explicite exigée
+
+
+# Ce que chaque usage fait réellement du contenu, donc quels droits il demande.
+_USAGE_VERS_DROITS = {
+    RECOMMANDATION: "citation",        # AVIRSO cite et attribue, il ne reproduit pas
+    INVENTAIRE: "inventaire_factuel",
+    EXPLORATION: "inventaire_factuel",
+    SIMULATION: "image",
+}
+
+
+def _usage_droits(usage: str) -> str:
+    if usage in USAGES_DROITS:
+        return usage                    # un usage de droits a été nommé directement (image, animation…)
+    return _USAGE_VERS_DROITS.get(usage, "citation")
+
+
+def _resoudre(e: dict, profil, usage) -> list:
+    """Les critères bloquants effectifs, sécurité comprise, quel que soit le profil demandé."""
+    if profil == PROFIL_PROGRESSIF or (profil is None and usage):
+        base = criteres_exiges(e, usage or RECOMMANDATION)
+    else:
+        base = profil or BLOQUANTS
+    if risque(e) == RISQUE_SANTE:
+        # aucune dérogation : on ajoute le minimum de sécurité à ce que le profil demandait déjà
+        return list(dict.fromkeys(list(base) + SECURITE_MINIMUM))
+    return base

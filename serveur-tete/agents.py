@@ -239,8 +239,16 @@ Tout ce texte est AU TUTOIEMENT (« tu », « ton », « ta », « tes ») : jam
 """
 
 
+# Lot 1A : champs qu'un agent ne peut pas produire. Aucune IA ne s'attribue une validation humaine,
+# ni n'annonce un contenu comme relu : seul le contrôle central le fait, d'après la base.
+CHAMPS_INTERDITS = ("validation", "valide", "validated", "approbation", "relecture", "relu", "mention",
+                    "certifie", "certification", "preuve_validee")
+
+
 def nettoyer(conseil: dict, catalogue: list) -> dict:
-    """Ne garde que des fiches du catalogue, des zones connues et des textes de longueur raisonnable."""
+    """Ne garde que des fiches du catalogue, des zones connues et des textes de longueur raisonnable.
+    Retire aussi tout champ par lequel l'agent se serait attribué une validation (contrôle après génération)."""
+    conseil = {k: v for k, v in (conseil or {}).items() if k not in CHAMPS_INTERDITS}
     ids = {f["id"] for f in catalogue}
     vus, selection = set(), []
     for s in conseil.get("selection") or []:

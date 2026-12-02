@@ -9,6 +9,8 @@
 # Module pur, sans réseau : testé par test_bibliotheque.py sur une petite base fabriquée.
 import json
 import re
+
+import qualite
 import sqlite3
 
 CACHEES = {"raw_content", "texte_original", "original_text", "source_text", "source_claims", "sha256", "original_sha256", "record_json", "json_template"}
@@ -104,6 +106,49 @@ def _premier(d: dict, noms: list) -> str:
     return ""
 
 
+_REGISTRE = {}
+_ISOLES = {}
+
+
+def isoles(c) -> dict:
+    """La quarantaine lue en base (avirso_relations_isolees) : (table, clé) -> motif.
+    Si la table n'existe pas encore, la quarantaine est vide : aucun élément n'est isolé par erreur."""
+    global _ISOLES
+    if not _ISOLES:
+        try:
+            _ISOLES = {(r["table_source"], str(r["cle"])): r["motif"]
+                       for r in c.execute("select table_source, cle, motif from avirso_relations_isolees")}
+        except sqlite3.Error:
+            _ISOLES = {}
+    return _ISOLES
+
+
+def registre(c) -> dict:
+    """Le registre des sources lues (207 lignes) : id -> editeur, titre, url, niveau, lu_le.
+    Lu une fois par connexion. Sert à résoudre les clés de source sans en inventer aucune."""
+    global _REGISTRE
+    if not _REGISTRE:
+        try:
+            _REGISTRE = {r["id"]: dict(r) for r in c.execute("select id, editeur, titre, url, niveau, lu_le from sources_lues")}
+        except sqlite3.Error:
+            _REGISTRE = {}
+_ISOLES = {}
+
+
+def isoles(c) -> dict:
+    """La quarantaine lue en base (avirso_relations_isolees) : (table, clé) -> motif.
+    Si la table n'existe pas encore, la quarantaine est vide : aucun élément n'est isolé par erreur."""
+    global _ISOLES
+    if not _ISOLES:
+        try:
+            _ISOLES = {(r["table_source"], str(r["cle"])): r["motif"]
+                       for r in c.execute("select table_source, cle, motif from avirso_relations_isolees")}
+        except sqlite3.Error:
+            _ISOLES = {}
+    return _ISOLES
+    return _REGISTRE
+
+
 def element(c, t: str, rayon: str, r: sqlite3.Row, complet: bool = False) -> dict:
     d = {k: r[k] for k in r.keys()}
     k = cle(c, t)
@@ -126,11 +171,25 @@ def element(c, t: str, rayon: str, r: sqlite3.Row, complet: bool = False) -> dic
          "statut": statut, "niveau": niveau(t, rayon, statut), "url": _premier(d, URLS)}
     if t == "connaissances":
         e["sujet"], e["domaine"] = d.get("sujet", ""), d.get("domaine", "")
+    # Lot 1A : le contrôle central décide, pour chaque élément, s'il peut servir de conseil.
+    # Rien n'est supprimé : un élément refusé reste consultable dans la bibliothèque, étiqueté et motivé.
+    # On passe au contrôle le texte et le titre déjà résolus par la bibliothèque (ses listes de champs
+    # couvrent toutes les tables), plus les champs d'origine : le contrôle ne redevine rien.
+    brut = dict(d, **{"_table": t, "texte": texte, "titre": titre})
+    reg, iso = registre(c), isoles(c)
+    e["publiable"] = qualite.publiable(brut, qualite.PROFIL_SOURCE, reg, iso)
+    if not e["publiable"]:
+        e["refus"] = qualite.refus(brut, qualite.PROFIL_SOURCE, reg, iso)
     if complet:
         e["champs"] = {a: b for a, b in d.items() if a not in CACHEES and a != "details_json" and b not in (None, "")}
         if details:
             e["details"] = details
     return e
+
+
+def conseillables(elements: list) -> list:
+    """Les seuls éléments qui peuvent nourrir un conseil. Appelé par tout module qui produit du conseil."""
+    return [e for e in elements if e.get("publiable")]
 
 
 def sommaire(c) -> dict:
