@@ -142,3 +142,13 @@ def test_aucune_duree_inventee(base_ex):
     for e in B.exercices(base_ex):
         for s in e["etapes"]:
             assert s.get("duree", "") in ("", "30 secondes")
+
+
+def test_une_source_se_nomme_par_son_organisme(tmp_path):
+    p = tmp_path / "s.db"
+    c = sqlite3.connect(p)
+    c.executescript("create table avirso_targeted_sources_v7 (source_id text primary key, organisme text, url text, portee_exacte text, usage text, revue_date text);"
+                    "insert into avirso_targeted_sources_v7 values ('AAD_BEARD', 'American Academy of Dermatology', 'https://aad.org/b', 'Soins de la barbe', 'contexte', '2026-11-20');")
+    c.commit(); c.close()
+    e = B.chercher(B.ouvrir(str(p)), "barbe")["resultats"][0]
+    assert e["titre"] == "American Academy of Dermatology" and e["texte"] == "Soins de la barbe"

@@ -14,10 +14,10 @@ import sqlite3
 CACHEES = {"raw_content", "texte_original", "original_text", "source_text", "source_claims", "sha256", "original_sha256", "record_json", "json_template"}
 TECHNIQUES = {"sqlite_sequence", "gb_schema_migrations", "gb_import_jobs", "atlas_source_documents", "atlas_audit_history"}
 TITRES = ["titre", "name_fr", "nom", "title_fr", "title", "term_fr", "style_fr", "produit", "commercial_name", "inci", "statement_fr", "exact_statement", "label_fr",
-          "topic", "face_label_fr", "original_term", "check_key", "capability", "name", "editeur", "issue_id", "claim_id", "id"]
+          "topic", "face_label_fr", "original_term", "check_key", "capability", "name", "editeur", "organisme", "publisher", "institution", "organization", "source_owner", "issue_id", "claim_id", "id"]
 TEXTES = ["texte", "description_fr", "resume", "summary", "body", "knowledge_fr", "affirmation", "description_neutre", "neutral_description", "public_definition",
           "description_candidate_fr", "safe_candidate_fr", "candidate_text", "formulation_candidate", "proposition_editoriale", "conseil_beaute_candidat", "explanation_fr",
-          "action_fr", "frequency_claim", "statement", "description", "fonctions", "ingredients", "commentaire", "finding", "findings", "note", "notes", "scope_fr", "details"]
+          "action_fr", "frequency_claim", "portee_exacte", "verified_scope", "scope", "coverage", "statement", "description", "fonctions", "ingredients", "commentaire", "finding", "findings", "note", "notes", "scope_fr", "details"]
 URLS = ["url", "source_url", "official_url", "cosing_url", "evidence_url", "reference_candidate"]
 STATUTS = ["quality_status", "verification_status", "status", "review_status", "editorial_status", "statut_publication", "publication_state", "publication_status",
            "publication_allowed", "review_state", "state", "verdict", "approval_state", "editorial_review_state", "check_status", "verification", "usage_status"]
