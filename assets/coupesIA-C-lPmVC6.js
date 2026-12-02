@@ -1,1 +1,0 @@
-export{n as demanderStyle,r as reveillerCoupes}from"./coupesIA-BDWX3T4H.js";

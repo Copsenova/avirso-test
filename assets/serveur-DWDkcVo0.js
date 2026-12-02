@@ -1,1 +1,0 @@
-export{i as attendrePortrait}from"./serveur-C0i7c1JH.js";

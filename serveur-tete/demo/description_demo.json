@@ -1,0 +1,9 @@
+{
+ "_origine": "Description du visage fictif de la démo, recopiée des observations déjà affichées dans la démo (src/visage/demo.json) ; rien n'est ajouté. Les champs non observés sont « indéterminé ».",
+ "visage": {"forme": "ovale"},
+ "cheveux": {"texture": "raides", "longueur": "mi-longs", "couleur": "brun foncé, reflets froids", "coupe": "plaqués en arrière, attachés bas tous les jours", "ligne_frontale": "front haut, dégagé", "dessus": "indéterminé"},
+ "barbe": {"presence": "aucune"},
+ "peau": {"carnation": "claire", "sous_ton": "indéterminé", "taches_de_rousseur": "nombreuses", "rougeurs": "indéterminé (légère coloration des pommettes, lumière ou teint, à confirmer)", "aspect_visible": "léger brillant sur le nez, reste du visage mat", "grain": "grain fin et régulier"},
+ "yeux": {"forme": "en amande", "couleur": "noisette"},
+ "sourcils": "fournis, brun foncé, arche douce, posés près de l'œil"
+}

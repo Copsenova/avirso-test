@@ -58,7 +58,8 @@ image = (
     .add_local_file("serveur-tete/visagiste.py", "/root/visagiste.py")
     .add_local_file("serveur-tete/chapitres.py", "/root/chapitres.py")
     .add_local_file("serveur-tete/cerveau.py", "/root/cerveau.py")      # trame (1/12) : recherche dans la bibliothèque et contrôle des citations
-    .add_local_file("serveur-tete/bibliotheque.py", "/root/bibliotheque.py")      # 2/12 : toute la bibliothèque (beaute.db) en lecture seule pour l'application
+    .add_local_file("serveur-tete/bibliotheque.py", "/root/bibliotheque.py")      # 2/12 : lecture seule de toute la bibliothèque (beaute.db)
+    .add_local_file("serveur-tete/conseiller.py", "/root/conseiller.py")      # 2/12 : l'IA puise dans toute la bibliothèque pour la meilleure option
     .add_local_file("serveur-tete/savoir.json", "/root/savoir.json")
     .add_local_file("serveur-tete/atlas.json", "/root/atlas.json")      # pistes ATLAS de la bibliothèque (exporter_atlas.py, 28/11)
     .add_local_file("serveur-tete/coupes.py", "/root/coupes.py")
@@ -319,24 +320,28 @@ def attente_reponses(jeton: str, limite: float = 35.0):      # 1/12 soir : dix c
     return attendre
 
 
-@app.function(timeout=600, max_containers=4, secrets=SECRETS)      # 199 s mesurés à chaud le 27/11 : marge
+@app.function(timeout=600, max_containers=4, secrets=SECRETS, volumes={"/biblio": biblio})      # 199 s mesurés à chaud le 27/11 : marge
 def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seul: bool = False, vues: list | None = None, jeton: str = "") -> dict:
     """Analyste, chercheur et conseiller : description de l'apparence, choix des fiches sourcées, analyse à afficher. Rien n'est gardé."""
     import json, sys, time
     sys.path.insert(0, "/root")
     t0 = time.time()
     try:
-        import anthropic, agents
+        import anthropic, agents, os
+        base = None
+        if os.path.exists("/biblio/beaute.db"):      # toute la bibliothèque, en lecture seule, pour la sélection faite par le code
+            import bibliotheque
+            base = bibliotheque.ouvrir("/biblio/beaute.db")
         r = agents.analyser(anthropic.Anthropic(), photos, json.load(open("/root/savoir.json", encoding="utf-8")), reponses,
                             styles=json.load(open("/root/catalogue.json", encoding="utf-8")), atlas=json.load(open("/root/atlas.json", encoding="utf-8")),
-                            guide_seul=guide_seul, vues=vues, attendre_reponses=attente_reponses(jeton) if jeton else None)
+                            guide_seul=guide_seul, vues=vues, attendre_reponses=attente_reponses(jeton) if jeton else None, biblio=base)
         r["secondes"] = round(time.time() - t0, 1)
         return r
     except Exception as e:
         return {"ok": False, "erreur": "l'analyse a échoué", "detail": f"{type(e).__name__}: {str(e)[:300]}"}
 
 
-@app.function(max_containers=2, volumes={"/biblio": biblio})
+@app.function(max_containers=2)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
 def site():
@@ -345,40 +350,6 @@ def site():
 
     web = FastAPI(title="AVIRSO tête", docs_url=None, redoc_url=None)
     web.add_middleware(CORSMiddleware, allow_origins=ORIGINES, allow_methods=["GET", "POST"], allow_headers=["*"])
-
-    # ---- bibliothèque (lecture seule) : chaque élément garde son statut réel (sourcée, relevé, brouillon, interne)
-    _b = {}
-    def base_biblio():
-        import os, bibliotheque
-        if "c" not in _b:
-            if not os.path.exists("/biblio/beaute.db"):
-                raise HTTPException(503, "La bibliothèque n'est pas encore déposée sur le serveur.")
-            _b["c"] = bibliotheque.ouvrir("/biblio/beaute.db")
-        return bibliotheque, _b["c"]
-
-    @web.get("/bibliotheque")
-    def biblio_sommaire():
-        B, c = base_biblio()
-        return {"rayons": B.sommaire(c), "niveaux": {"sourcée": "Fiche relue à partir d'une source lue, ou donnée officielle", "relevé": "Donnée relevée telle quelle, datée, sans valeur de preuve",
-                "brouillon": "Brouillon ou à vérifier dans la bibliothèque : pas un conseil sûr", "interne": "Outil de travail de la bibliothèque, montré pour la transparence"}}
-
-    @web.get("/bibliotheque/recherche")
-    def biblio_recherche(q: str = "", rayon: str = "", table: str = "", page: int = 0):
-        B, c = base_biblio()
-        return B.chercher(c, q[:120], rayon[:40], table[:80], limite=20, decalage=max(0, min(page, 500)) * 20)
-
-    @web.get("/bibliotheque/exercices")
-    def biblio_exercices():
-        B, c = base_biblio()
-        return {"exercices": B.exercices(c)}
-
-    @web.get("/bibliotheque/{table}/{ident}")
-    def biblio_fiche(table: str, ident: str):
-        B, c = base_biblio()
-        f = B.lire(c, table[:80], ident[:120])
-        if f is None:
-            raise HTTPException(404, "Fiche introuvable.")
-        return f
 
     @web.get("/")
     def accueil():

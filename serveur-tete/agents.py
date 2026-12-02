@@ -209,6 +209,30 @@ CONSIGNE_OUVERTURE_SEULE = """
 Dans CETTE réponse, rends uniquement "ouverture" du bloc "guide" (le reste est rédigé à part, avec les mêmes données).
 Tout ce texte est AU TUTOIEMENT (« tu », « ton », « ta », « tes ») : jamais « vous », « votre » ni « vos », même si d'autres consignes vouvoient.
 """
+# 2/12 : candidats tirés de toute la bibliothèque par le code (conseiller.py)
+ZONE_DU_CHAPITRE = {"cheveux": "cheveux", "peau": "peau", "grain": "peau", "barbe": "barbe", "regard": "regard"}
+
+
+def candidats_du_chapitre(c: str, props: dict | None) -> list:
+    z = ZONE_DU_CHAPITRE.get(c)
+    if not props or not z or c == "grain":      # le chapitre « grain » ne redit pas les produits de la peau
+        return []
+    out = []
+    for b in props.get(z, {}).get("besoins", []):
+        m, j = b["meilleur"], b["justification"]
+        out.append({"cle": b["type"], "besoin": b["besoin"], "fiche": j["fiche"], "meilleure_option": f"{m['marque']} {m['produit']}".strip(),
+                    "pourquoi_ce_produit": m.get("critere", ""), "autres_options": [f"{a['marque']} {a['produit']}".strip() for a in b["autres"]],
+                    "sujet": j["sujet"], "titre_fiche": j["titre"], "extrait": j["extrait"], "source": j.get("url", "")})
+    return out
+
+
+CONSIGNE_CANDIDATS = """
+Le champ « candidats » vient de TOUTE la bibliothèque AVIRSO : pour chaque besoin de cette personne, le code a trouvé la fiche qui le justifie et classé les produits
+de la base du meilleur au moins bon pour elle. Dans "produits", n'utilise QUE ces besoins : "cle" = la "cle" du candidat, "fiche" = sa "fiche", et explique dans
+"pourquoi" en quoi la meilleure option lui convient, à partir de la fiche et de « pourquoi_ce_produit ». N'ajoute aucun produit, aucune marque, aucun prix.
+"""
+
+
 CONSIGNE_CHAPITRE_SEUL = """
 Dans CETTE réponse, rends uniquement le chapitre « {c} » du bloc "guide", dans "chapitre" (le reste est rédigé à part, avec les mêmes données).
 Tout ce texte est AU TUTOIEMENT (« tu », « ton », « ta », « tes ») : jamais « vous », « votre » ni « vos », même si d'autres consignes vouvoient.
@@ -256,7 +280,7 @@ def noms_des_vues(vues, n: int) -> list | None:
 
 
 def analyser(client, photos: list, catalogue: list, reponses: dict | None = None, styles: dict | None = None, atlas: list | None = None,
-             guide_seul: bool = False, vues: list | None = None, attendre_reponses=None) -> dict:
+             guide_seul: bool = False, vues: list | None = None, attendre_reponses=None, biblio=None) -> dict:
     """photos : contenu des fichiers (face, puis les côtés). Renvoie la description, l'analyse à afficher, les points et les fiches choisies."""
     import time
     temps, t0, jetons = {}, time.time(), {}
@@ -306,14 +330,27 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
                                 1500, chapitres.SCHEMA_OUVERTURE, "ouverture", jetons)
             if guide_seul:      # trame (1/12) : le code cherche dans la bibliothèque ce qui vaut pour cette personne ; le rédacteur ne reçoit que ça
                 pr = cerveau.profil(description, reponses)
+                props = None
+                if biblio is not None:      # 2/12 : le code puise dans TOUTE la bibliothèque (beaute.db) pour cette personne ; le rédacteur choisit parmi ces candidats
+                    try:
+                        import conseiller
+                        so = description.get("sourcils")
+                        props = conseiller.propositions(biblio, {**pr, "texte_sourcils": json.dumps(so, ensure_ascii=False) if so else ""})
+                    except Exception as e:
+                        print(f"sélection dans la bibliothèque en échec : {type(e).__name__}: {str(e)[:160]}", flush=True)
                 listes_t = visagiste.listes_pour_le_modele({**styles, "coupes": cerveau.coupes_pour(styles, pr), "barbes": cerveau.barbes_pour(styles, pr)})
                 entrees = {}
                 for c in a_rediger:
                     fiches = cerveau.fiches_pour(c, pr, catalogue, chapitres.SUJETS)
+                    cand = candidats_du_chapitre(c, props)
+                    for x in cand:      # la fiche qui justifie un besoin doit pouvoir être citée par le rédacteur
+                        if not any(f["id"] == x["fiche"] for f in fiches):
+                            fiches = fiches + [{"id": x["fiche"], "sujet": x["sujet"], "titre": x["titre_fiche"], "texte": x["extrait"], "nature": "", "niveau": "", "source": x["source"]}]
                     autorises[c] = {f["id"]: f for f in fiches}
                     nom = chapitres.LISTE_DU_CHAPITRE.get(c)
-                    entrees[c] = {"description": description, "reponses": reponses or {}, "catalogue": fiches, **({"listes": {nom: listes_t[nom]}} if nom in listes_t else {})}
-                f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(entrees[c], CONSIGNE_CHAPITRE_SEUL.format(c=c)),
+                    entrees[c] = {"description": description, "reponses": reponses or {}, "catalogue": fiches, **({"listes": {nom: listes_t[nom]}} if nom in listes_t else {}),
+                                  **({"candidats": [{k: v for k, v in x.items() if k not in ("sujet", "titre_fiche", "extrait", "source")} for x in cand]} if cand else {})}
+                f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(entrees[c], CONSIGNE_CHAPITRE_SEUL.format(c=c) + (CONSIGNE_CANDIDATS if entrees[c].get("candidats") else "")),
                                          8000 if c in ("cheveux", "barbe") else 5000, chapitres.schema_chapitre_trame(styles), f"chapitre {c}", jetons) for c in a_rediger}      # cheveux et barbe : une lecture par coupe
             else:
                 f_chap = {c: pool.submit(_appeler, client, systeme_guide, donnees(chapitres.entree_du_chapitre({**entree, "atlas": entree_atlas}, c), CONSIGNE_CHAPITRE_SEUL.format(c=c)),
@@ -344,6 +381,8 @@ def analyser(client, photos: list, catalogue: list, reponses: dict | None = None
         conseil["guide"] = chapitres.nettoyer_guide(brut_guide, styles, description, reponses, echecs, autorises if guide_seul else None, permises)
         if guide_seul:
             conseil["cerveau"] = {c: sorted(a) for c, a in autorises.items()}      # fiches envoyées à chaque chapitre (traçabilité)
+            if props is not None:
+                conseil["propositions"] = props      # la sélection faite dans toute la bibliothèque : l'app montre la meilleure option et les autres
         if conseil["guide"] is None:
             conseil["guide_erreur"] = erreur_guide or "rejeté au nettoyage"
             print(f"guide absent : {conseil['guide_erreur']}", flush=True)

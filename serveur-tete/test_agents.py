@@ -401,3 +401,35 @@ def test_reponses_arrivees_pendant_la_lecture_vont_aux_chapitres():
     assert chap and all(e["reponses"].get("peau") == "boutons" for e in chap)
     peau = next(e for e in chap if any(f["sujet"] == "Actifs anti-acné" for f in e["catalogue"]))
     assert peau
+
+
+def test_trame_les_chapitres_recoivent_les_candidats_de_toute_la_bibliotheque(tmp_path):
+    # 2/12 : l'IA puise dans toute la bibliothèque ; le code lui donne, par chapitre, les besoins justifiés et la meilleure option tirée de la base
+    import json, sqlite3, test_chapitres, bibliotheque
+    db = tmp_path / "b.db"
+    k = sqlite3.connect(db)
+    k.executescript("""create table sources_lues (id text primary key, editeur text, titre text, url text, niveau text, lu_le text);
+      create table connaissances (id integer primary key, domaine text, sujet text, titre text, texte text, source text, lot text);
+      create table prix_releves (type text, marque text, produit text, format text, prix real, vendeur text, url text, remarque text, releve text);
+      create table exemples_produits (type text, marque text, produit text, critere text, source text, url text, coreenne integer, releve text);
+      create table produits_afro (id integer, marque text, produit text, categorie text, pour_qui text, affirmation text, url text, remarque text, releve_le text);
+      insert into sources_lues values ('AAD', 'AAD', 't', 'https://aad.org', 'dermatologie', '2026-11-24');
+      insert into connaissances values (590, 'peau', 'Types de peau', 'Base', 'Nettoyer avec un nettoyant doux.', 'AAD', 'l');
+      insert into prix_releves values ('nettoyant', 'La Roche-Posay', 'Toleriane', '400 ml', 13.13, 'idealo', 'https://i/x', '', '2026-11-28');""")
+    k.commit(); k.close()
+    c = _ClientGuide()
+    r = agents.analyser(c, [], SAVOIR, None, styles=test_chapitres.CAT, guide_seul=True, biblio=bibliotheque.ouvrir(str(db)))
+    recu = {}
+    for (sys_, schema, _), m in zip(c.appels, c.messages_recus):
+        if schema and "chapitre" in schema["properties"]:
+            e = json.loads(m[0]["content"][0]["text"]); recu[m[0]["content"][1]["text"]] = e
+    peau = next(e for note, e in recu.items() if "« peau »" in note)
+    assert peau["candidats"][0]["cle"] == "nettoyant" and peau["candidats"][0]["meilleure_option"] == "La Roche-Posay Toleriane" and peau["candidats"][0]["fiche"] == 590
+    assert any(f["id"] == 590 for f in peau["catalogue"]), "la fiche qui justifie le besoin peut être citée"
+    assert r["propositions"]["peau"]["besoins"][0]["meilleur"]["prix"] == "13,13 €"
+
+
+def test_trame_sans_bibliotheque_rien_ne_change():
+    import test_chapitres
+    r = agents.analyser(_ClientGuide(), [], SAVOIR, None, styles=test_chapitres.CAT, guide_seul=True)
+    assert "propositions" not in r and r["guide"]
