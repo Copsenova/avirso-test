@@ -58,6 +58,7 @@ image = (
     .add_local_file("serveur-tete/visagiste.py", "/root/visagiste.py")
     .add_local_file("serveur-tete/chapitres.py", "/root/chapitres.py")
     .add_local_file("serveur-tete/cerveau.py", "/root/cerveau.py")      # trame (1/12) : recherche dans la bibliothèque et contrôle des citations
+    .add_local_file("serveur-tete/bibliotheque.py", "/root/bibliotheque.py")      # 2/12 : toute la bibliothèque (beaute.db) en lecture seule pour l'application
     .add_local_file("serveur-tete/savoir.json", "/root/savoir.json")
     .add_local_file("serveur-tete/atlas.json", "/root/atlas.json")      # pistes ATLAS de la bibliothèque (exporter_atlas.py, 28/11)
     .add_local_file("serveur-tete/coupes.py", "/root/coupes.py")
@@ -92,6 +93,8 @@ MODELE_COUPE = "Qwen/Qwen-Image-Edit-2511"
 MODELE_ESSAI = "FireRedTeam/FireRed-Image-Edit-1.0"      # essai de coupe depuis le 30/11 (coupes.MODELE_ESSAI) ; ESSAI_ANCIEN=1 au déploiement : ancien modèle accéléré
 LORA_RAPIDE, FICHIER_RAPIDE = "lightx2v/Qwen-Image-Edit-2511-Lightning", "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors"
 poids = modal.Volume.from_name("avirso-poids", create_if_missing=True)
+# Bibliothèque AVIRSO (beaute.db, privée) : déposée depuis le Mac par « modal volume put avirso-bibliotheque beaute.db /beaute.db --force », jamais dans le dépôt public.
+biblio = modal.Volume.from_name("avirso-bibliotheque", create_if_missing=True)
 image_coupe = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git")
@@ -333,7 +336,7 @@ def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seu
         return {"ok": False, "erreur": "l'analyse a échoué", "detail": f"{type(e).__name__}: {str(e)[:300]}"}
 
 
-@app.function(max_containers=2)
+@app.function(max_containers=2, volumes={"/biblio": biblio})
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
 def site():
@@ -342,6 +345,35 @@ def site():
 
     web = FastAPI(title="AVIRSO tête", docs_url=None, redoc_url=None)
     web.add_middleware(CORSMiddleware, allow_origins=ORIGINES, allow_methods=["GET", "POST"], allow_headers=["*"])
+
+    # ---- bibliothèque (lecture seule) : chaque élément garde son statut réel (sourcée, relevé, brouillon, interne)
+    _b = {}
+    def base_biblio():
+        import os, bibliotheque
+        if "c" not in _b:
+            if not os.path.exists("/biblio/beaute.db"):
+                raise HTTPException(503, "La bibliothèque n'est pas encore déposée sur le serveur.")
+            _b["c"] = bibliotheque.ouvrir("/biblio/beaute.db")
+        return bibliotheque, _b["c"]
+
+    @web.get("/bibliotheque")
+    def biblio_sommaire():
+        B, c = base_biblio()
+        return {"rayons": B.sommaire(c), "niveaux": {"sourcée": "Fiche relue à partir d'une source lue, ou donnée officielle", "relevé": "Donnée relevée telle quelle, datée, sans valeur de preuve",
+                "brouillon": "Brouillon ou à vérifier dans la bibliothèque : pas un conseil sûr", "interne": "Outil de travail de la bibliothèque, montré pour la transparence"}}
+
+    @web.get("/bibliotheque/recherche")
+    def biblio_recherche(q: str = "", rayon: str = "", table: str = "", page: int = 0):
+        B, c = base_biblio()
+        return B.chercher(c, q[:120], rayon[:40], table[:80], limite=20, decalage=max(0, min(page, 500)) * 20)
+
+    @web.get("/bibliotheque/{table}/{ident}")
+    def biblio_fiche(table: str, ident: str):
+        B, c = base_biblio()
+        f = B.lire(c, table[:80], ident[:120])
+        if f is None:
+            raise HTTPException(404, "Fiche introuvable.")
+        return f
 
     @web.get("/")
     def accueil():

@@ -1,0 +1,87 @@
+# python3 -m pytest -q test_bibliotheque.py — bibliothèque en lecture seule : rayons, statuts, colonnes cachées, recherche, fiche complète.
+import sqlite3
+
+import pytest
+
+import bibliotheque as B
+
+
+@pytest.fixture
+def base(tmp_path):
+    p = tmp_path / "beaute.db"
+    c = sqlite3.connect(p)
+    c.executescript("""
+    create table connaissances (id integer primary key, domaine text, sujet text, titre text, texte text, source text, lot text);
+    create table sources_lues (id text primary key, editeur text, titre text, url text, niveau text, lu_le text);
+    create table produits (code text primary key, nom text, marques text, categorie text, ingredients text, url text, source text, releve_le text);
+    create virtual table produits_fts using fts5(nom, marques, content='produits', content_rowid='rowid');
+    create table beard_grooming_protocols (id integer primary key, slug text, name_fr text, description_fr text, details_json text, source_document text, source_claims text, quality_status text);
+    create table avirso_p0_claim_review (claim_id text primary key, original_text text, proposed_text text, publication_state text);
+    create table verifications (fiche_table text, fiche_id text, verdict text, commentaire text, source text);
+    create table corrections (fiche_table text, fiche_id text, champ text, avant text, apres text, le text);
+    insert into sources_lues values ('AAD', 'American Academy of Dermatology', 'Shaving tips', 'https://aad.org/x', 'dermatologie', '2026-11-24');
+    insert into connaissances values (500, 'barbe', 'Rasage', 'Raser dans le sens du poil', 'Raser dans le sens du poil limite les poils incarnés.', 'AAD', 'lot');
+    insert into produits values ('123', 'Huile à barbe karité', 'Marque X', 'huile', 'BUTYROSPERMUM PARKII', 'https://obf/123', 'Open Beauty Facts (licence ODbL)', '2026-11-24');
+    insert into produits_fts(rowid, nom, marques) select rowid, nom, marques from produits;
+    insert into beard_grooming_protocols values (1, 'arched', 'Sourcil arqué', '', '{"Nom": "Arched Brow", "Technique": "Arche au point B"}', 'doc.pdf', 'CITATION MOT POUR MOT', 'DRAFT');
+    insert into avirso_p0_claim_review values ('C1', 'TEXTE D ORIGINE', 'Formulation proposée', 'NON');
+    insert into verifications values ('connaissances', '500', 'conforme', 'Relu', 'AAD');
+    insert into corrections values ('beard_grooming_protocols', '1', 'description_fr', 'a', 'b', '2026-11-24');
+    """)
+    c.commit()
+    c.close()
+    return B.ouvrir(str(p))
+
+
+def test_chaque_table_a_un_rayon_et_les_techniques_sont_exclues(base):
+    t = B.tables(base)
+    assert t["connaissances"] == "fiches" and t["produits"] == "produits" and t["beard_grooming_protocols"] == "protocoles"
+    assert t["avirso_p0_claim_review"] == "coulisses" and "produits_fts" not in t
+
+
+def test_statuts_reels(base):
+    r = {e["table"]: e for e in B.chercher(base, limite=5)["resultats"]}
+    assert r["connaissances"]["niveau"] == "sourcée"
+    assert r["produits"]["niveau"] == "relevé"
+    assert r["beard_grooming_protocols"]["niveau"] == "brouillon" and r["beard_grooming_protocols"]["statut"] == "DRAFT"
+    assert r["avirso_p0_claim_review"]["niveau"] == "interne"
+
+
+def test_les_textes_de_tiers_ne_sortent_jamais(base):
+    for e in B.chercher(base, limite=5)["resultats"]:
+        assert "MOT POUR MOT" not in str(e) and "TEXTE D ORIGINE" not in str(e)
+    f = B.lire(base, "beard_grooming_protocols", "1")
+    assert "source_claims" not in f["champs"] and f["details"]["Technique"] == "Arche au point B"
+    assert f["titre"] == "Sourcil arqué" and "Arche au point B" in f["texte"]
+
+
+def test_recherche_plein_texte_et_simple(base):
+    assert [e["titre"] for e in B.chercher(base, "karité")["resultats"]] == ["Huile à barbe karité"]
+    assert [e["titre"] for e in B.chercher(base, "poil", rayon="fiches")["resultats"]] == ["Raser dans le sens du poil"]
+    assert B.chercher(base, "zzz")["resultats"] == []
+
+
+def test_fiche_complete_avec_source_verification_et_correction(base):
+    f = B.lire(base, "connaissances", "500")
+    assert f["source"]["editeur"] == "American Academy of Dermatology" and f["verifications"][0]["verdict"] == "conforme"
+    assert B.lire(base, "beard_grooming_protocols", "1")["corrections"][0]["apres"] == "b"
+    assert B.lire(base, "inconnue", "1") is None and B.lire(base, "connaissances", "999") is None
+
+
+def test_sommaire_compte_par_rayon(base):
+    s = B.sommaire(base)
+    assert s["fiches"]["total"] == 1 and s["produits"]["tables"] == {"produits": 1} and s["coulisses"]["nom"].startswith("Coulisses")
+
+
+def test_lecture_seule(base):
+    with pytest.raises(sqlite3.OperationalError):
+        base.execute("insert into produits(code) values ('x')")
+
+
+def test_le_resultat_exact_d_abord(tmp_path):
+    p = tmp_path / "b.db"
+    c = sqlite3.connect(p)
+    c.executescript("create table ingredients_inci (cle text primary key, inci text, nom_fr text, fonctions text);"
+                    "insert into ingredients_inci values ('a', 'BIOTIN/NIACINAMIDE', '', ''), ('b', 'NIACINAMIDE', '', '');")
+    c.commit(); c.close()
+    assert B.chercher(B.ouvrir(str(p)), "niacinamide")["resultats"][0]["titre"] == "NIACINAMIDE"
