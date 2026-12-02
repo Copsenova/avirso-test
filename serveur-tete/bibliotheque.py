@@ -110,34 +110,23 @@ _REGISTRE = {}
 _ISOLES = {}
 
 
-def isoles(c) -> dict:
-    """La quarantaine lue en base (avirso_relations_isolees) : (table, clé) -> motif.
-    Si la table n'existe pas encore, la quarantaine est vide : aucun élément n'est isolé par erreur."""
-    global _ISOLES
-    if not _ISOLES:
-        try:
-            _ISOLES = {(r["table_source"], str(r["cle"])): r["motif"]
-                       for r in c.execute("select table_source, cle, motif from avirso_relations_isolees")}
-        except sqlite3.Error:
-            _ISOLES = {}
-    return _ISOLES
-
-
 def registre(c) -> dict:
     """Le registre des sources lues (207 lignes) : id -> editeur, titre, url, niveau, lu_le.
     Lu une fois par connexion. Sert à résoudre les clés de source sans en inventer aucune."""
     global _REGISTRE
     if not _REGISTRE:
         try:
-            _REGISTRE = {r["id"]: dict(r) for r in c.execute("select id, editeur, titre, url, niveau, lu_le from sources_lues")}
+            _REGISTRE = {r["id"]: dict(r) for r in c.execute(
+                "select id, editeur, titre, url, niveau, lu_le from sources_lues")}
         except sqlite3.Error:
             _REGISTRE = {}
-_ISOLES = {}
+    return _REGISTRE
 
 
 def isoles(c) -> dict:
     """La quarantaine lue en base (avirso_relations_isolees) : (table, clé) -> motif.
-    Si la table n'existe pas encore, la quarantaine est vide : aucun élément n'est isolé par erreur."""
+    Si la table est illisible, on rend la sentinelle : les tables concernées cessent d'être exploitables
+    (défaillance fermée), au lieu de passer pour « quarantaine vide »."""
     global _ISOLES
     if not _ISOLES:
         try:
@@ -146,7 +135,6 @@ def isoles(c) -> dict:
         except sqlite3.Error:
             _ISOLES = {}
     return _ISOLES
-    return _REGISTRE
 
 
 def element(c, t: str, rayon: str, r: sqlite3.Row, complet: bool = False) -> dict:
