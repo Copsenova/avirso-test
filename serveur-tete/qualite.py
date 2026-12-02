@@ -182,7 +182,13 @@ def publiable(e: dict, profil=None, registre: dict = None, isoles=None, usage: s
     exiges = _resoudre(e, profil, usage)
     if usage in (INVENTAIRE, EXPLORATION, SIMULATION) and affirme_sans_preuve(e, registre):
         exiges = _PROGRESSIF[(RECOMMANDATION, risque(e))]   # il affirme : il lui faut les preuves d'un conseil
-    return all(r[k] is True for k in exiges)
+    if not all(r[k] is True for k in exiges):
+        return False
+    # Lot 1B §10 : en l'absence de fondement suffisant POUR SA NATURE, un contenu de risque santé
+    # n'est pas publié, y compris sous le profil transitoire. Le transitoire n'est pas une validation.
+    if risque(e) == RISQUE_SANTE and not qualifier(e, registre)["suffisant"]:
+        return False
+    return True
 
 
 def refus(e: dict, profil=None, registre: dict = None, isoles=None, usage: str = None) -> list:
@@ -190,7 +196,12 @@ def refus(e: dict, profil=None, registre: dict = None, isoles=None, usage: str =
     if quarantaine(e, isoles):
         return ["quarantaine: " + quarantaine(e, isoles)]
     r = evaluer(e, registre, usage)
-    return [k for k in _resoudre(e, profil, usage) if r[k] is not True]
+    manque = [k for k in _resoudre(e, profil, usage) if r[k] is not True]
+    if risque(e) == RISQUE_SANTE:
+        q = qualifier(e, registre)
+        if not q["suffisant"]:
+            manque.append("qualification pour sa nature : " + ", ".join(q["manque"]))
+    return manque
 
 
 def filtrer(elements: list, profil=None, registre: dict = None, isoles=None, usage: str = None) -> tuple:
@@ -344,38 +355,81 @@ def animation_activable(a: dict) -> bool:
 SECURITE_MINIMUM = ["donnee_presente", "tracabilite_documentaire", "pertinence_scientifique"]
 
 # Les droits ne se jugent pas en bloc : ils dépendent de ce qu'on fait du contenu.
+#
+# Révision du 02/12/2026 : une attribution n'est PAS une autorisation. Seul le référencement — renvoyer
+# vers une source sans rien en reproduire — se fonde sur la seule identification de la source. Dès qu'un
+# mot est repris, il faut un fondement déclaré (licence, ou exception de citation invoquée) et, pour la
+# citation, un extrait délimité. Reproduction, adaptation, traduction, données, image et animation
+# exigent une licence nommée.
 USAGES_DROITS = {
-    # usage                 ce qu'il exige
-    "inventaire_factuel": "fait",        # un nom, une existence : non protégeable, une provenance suffit
-    "referencement": "source",           # citer l'existence d'une source et y renvoyer
-    "citation": "source",                # extrait court attribué
-    "donnees": "licence",                # exploiter un jeu de données
-    "reproduction": "licence",           # reproduire un texte ou une fiche
-    "image": "licence",                  # reproduire une image
-    "animation": "licence",              # réutiliser dans une animation
+    # usage                 fondement exigé
+    "inventaire_factuel": "fait",        # un nom, une existence : non protégeable, provenance suffisante
+    "referencement": "source",           # renvoyer vers la source, sans rien reprendre
+    "citation": "extrait",               # extrait court délimité + fondement déclaré
+    "donnees": "licence",
+    "reproduction": "licence",
+    "adaptation": "licence",
+    "traduction": "licence",
+    "image": "licence",
+    "animation": "licence",
 }
+
+CHAMPS_FONDEMENT = ["fondement", "fondement_droits", "base_legale"]
+CHAMPS_JUSTIFICATIF = ["justificatif", "justificatif_droits", "preuve_droits"]
+CHAMPS_EXTRAIT = ["extrait", "quote", "citation", "extrait_verifie"]
 
 # Une mention de droits qui ne dit rien : jamais une autorisation.
 DROITS_VIDES = re.compile(r"^\s*(unknown|inconnu|n/?a|non d[eé]termin|à v[eé]rifier|a verifier|tbd|\?+)\s*$", re.I)
 
 
 def droits_suffisants(e: dict, usage_droits: str = "reproduction") -> bool:
-    """Les droits sont-ils établis pour CET usage ? UNKNOWN n'est jamais une autorisation implicite."""
+    """Les droits sont-ils fondés pour CET usage ? UNKNOWN n'est jamais une autorisation implicite,
+    et une attribution n'est jamais une autorisation de reproduction."""
+    return fondement_droits(e, usage_droits)["suffisant"]
+
+
+def fondement_droits(e: dict, usage_droits: str = "reproduction") -> dict:
+    """Le fondement du droit pour cet usage, son justificatif, et ce qui manque le cas échéant.
+    On conserve le fondement : savoir qu'un droit est acquis ne dit pas sur quoi il repose."""
     exigence = USAGES_DROITS.get(usage_droits, "licence")
     droits = _prem(e, CHAMPS_DROITS)
-    if droits and (DROITS_VIDES.match(droits) or ATTENTE.search(droits) or NON_AUDITE.search(droits)):
-        return False
+    fond = _prem(e, CHAMPS_FONDEMENT)
+    just = _prem(e, CHAMPS_JUSTIFICATIF)
+    extrait = _prem(e, CHAMPS_EXTRAIT)
     src = _prem(e, CHAMPS_SOURCE) or _prem(e, CHAMPS_DOC)
-    if exigence == "fait":
-        return bool(src.strip())                      # un fait brut : la provenance suffit
-    if exigence == "source":
-        return bool(src.strip()) and not NON_DOCUMENTAIRE.search(src)
-    return bool(droits.strip())                        # licence explicite exigée
+    manque = []
+
+    # Une mention de droits qui ne dit rien disqualifie l'élément pour tous les usages.
+    if droits and (DROITS_VIDES.match(droits) or ATTENTE.search(droits) or NON_AUDITE.search(droits)):
+        manque.append("droits déclarés inconnus ou non audités")
+    for champ in CHAMPS_DROITS + CHAMPS_FONDEMENT:
+        v = str(e.get(champ) or "")
+        if v and DROITS_VIDES.match(v) and "droits déclarés inconnus ou non audités" not in manque:
+            manque.append("droits déclarés inconnus ou non audités")
+
+    if not manque:
+        if exigence == "fait":
+            if not src.strip():
+                manque.append("provenance")
+        elif exigence == "source":
+            if not src.strip() or NON_DOCUMENTAIRE.search(src):
+                manque.append("source identifiée")
+        elif exigence == "extrait":
+            if not (droits.strip() or fond.strip()):
+                manque.append("fondement de droit déclaré")
+            if not extrait.strip():
+                manque.append("extrait délimité")
+        else:
+            if not droits.strip():
+                manque.append("licence nommée")
+
+    return {"usage": usage_droits, "exige": exigence, "fondement": droits or fond,
+            "justificatif": just, "manque": manque, "suffisant": not manque}
 
 
 # Ce que chaque usage fait réellement du contenu, donc quels droits il demande.
 _USAGE_VERS_DROITS = {
-    RECOMMANDATION: "citation",        # AVIRSO cite et attribue, il ne reproduit pas
+    RECOMMANDATION: "citation",        # un extrait court attribué : il faut un fondement et un extrait borné
     INVENTAIRE: "inventaire_factuel",
     EXPLORATION: "inventaire_factuel",
     SIMULATION: "image",
@@ -398,3 +452,144 @@ def _resoudre(e: dict, profil, usage) -> list:
         # aucune dérogation : on ajoute le minimum de sécurité à ce que le profil demandait déjà
         return list(dict.fromkeys(list(base) + SECURITE_MINIMUM))
     return base
+
+
+# ============================================================================
+# Lot 1B §1 — une grille par nature de connaissance.
+#
+# Appliquer une grille de preuve médicale à tout le visagisme rejette tout : un savoir-faire de
+# coiffeur ne repose pas sur un essai clinique, et il n'a pas à en reposer. L'inverse est aussi vrai :
+# un savoir-faire ou un goût ne doit jamais être annoncé comme une vérité scientifique.
+#
+# La NATURE d'une connaissance (ce qu'elle est) reste distincte de son DEGRÉ DE VALIDATION (qui l'a
+# relue). Le niveau d'origine est conservé tel quel.
+# ============================================================================
+
+CATEGORIES = ("scientifique", "medicale", "anatomique", "technique",
+              "professionnelle", "esthetique", "documentaire", "editoriale")
+
+# La nature déclarée en base oriente la catégorie.
+_NATURE_CATEGORIE = {
+    "études": "scientifique", "etudes": "scientifique", "études publiées": "scientifique",
+    "avis médical": "medicale", "avis medical": "medicale",
+    "savoir-faire": "professionnelle",
+    "repère": "documentaire", "repere": "documentaire",
+    "prouvé": "scientifique", "prouve": "scientifique", "établi": "anatomique", "etabli": "anatomique",
+}
+
+# Sujets d'anatomie : une description de structure, ni une étude ni un geste.
+_ANATOMIE = re.compile(r"anatom|follicule|bulbe|cuticule|cortex|m[eé]dulla|derme|[eé]piderme|"
+                       r"kératine|keratine|glande|s[eé]bac|muscle|os\b|cr[aâ]ne|m[aâ]choire|"
+                       r"structure du (cheveu|poil|visage)", re.I)
+
+# Gestes et techniques de métier : un mode opératoire.
+_TECHNIQUE = re.compile(r"sabot|ciseaux|tondeuse|rasoir|d[eé]grad[eé]|pointes|effilage|"
+                        r"brushing|s[eé]choir|diffuseur|peigne|brosse|sectionner|"
+                        r"temps de pose|appliquer|masser|rincer|tapoter", re.I)
+
+# Goût et préférence : un jugement esthétique.
+_ESTHETIQUE = re.compile(r"[eé]l[eé]gant|chic|mode|tendance|style|allure|harmonie|flatt|"
+                         r"met en valeur|dégage|degage|affine|adoucit|structure le visage|"
+                         r"plus jeune|plus doux|joli|beau\b|belle\b", re.I)
+
+# Éditorial : la formulation, pas le fond.
+_EDITORIAL = re.compile(r"formulation|ton du texte|libell|traduction|orthographe", re.I)
+
+# Une source de santé : autorité sanitaire, organisme de santé publique, société savante médicale.
+# Une source de santé : autorité sanitaire, organisme de santé publique, société savante médicale.
+# Pas de frontière de mot en fin de motif : « mayoclinic.org » et « dermatology » doivent correspondre.
+_SOURCE_SANTE = re.compile(r"\b(aad\b|academy of dermatolog|dermatolog|mayo|cleveland|nhs\b|has[- ]sant|"
+                           r"fda\b|ansm\b|medlineplus|ncbi|pubmed|cochrane|inserm|\bwho\b|\boms\b|"
+                           r"british association of dermatolog|skinhealthinfo|hopital|hôpital|"
+                           r"university health|sant[eé] publique|autorit[eé] sanitaire|aafp|aao\b|"
+                           r"nih\b|cdc\b|ema\b|anses)", re.I)
+
+MENTION_PROUVE = "Établi"
+MENTION_ETUDE = "Résultat d'étude"
+MENTION_MEDICAL = "Recommandation de santé"
+MENTION_ANATOMIE = "Description anatomique"
+MENTION_METIER = "Savoir-faire de métier"
+MENTION_TECHNIQUE = "Mode opératoire de métier"
+MENTION_GOUT = "Question de goût"
+MENTION_DOC = "Repère descriptif"
+
+
+def categorie(e: dict) -> str:
+    """La catégorie de connaissance, d'après la nature déclarée puis le contenu. N'invente rien."""
+    nature = _prem(e, ["nature"]).strip().lower()
+    texte = " ".join([_prem(e, CHAMPS_TEXTE), _prem(e, ["sujet", "domaine", "titre"])])
+    base = _NATURE_CATEGORIE.get(nature)
+    if _EDITORIAL.search(texte):
+        return "editoriale"
+    if base in ("scientifique", "anatomique") and _ANATOMIE.search(texte):
+        return "anatomique"
+    if base:
+        if base == "professionnelle" and _TECHNIQUE.search(texte):
+            return "technique"
+        return base
+    # Sans nature déclarée : une affirmation d'effet esthétique l'emporte sur le simple fait qu'une
+    # partie du corps soit nommée. « Dégage la mâchoire » juge une coupe ; il ne décrit pas la mâchoire.
+    if _ESTHETIQUE.search(texte):
+        return "esthetique"
+    if _ANATOMIE.search(texte):
+        return "anatomique"
+    if _TECHNIQUE.search(texte):
+        return "technique"
+    return "esthetique"          # par défaut le moins engageant : un goût, jamais une vérité
+
+
+def _source_de_sante(e: dict, registre: dict = None) -> bool:
+    src = _prem(e, CHAMPS_SOURCE)
+    reg = (registre or {}).get(src) or {}
+    champs = " ".join([src, str(reg.get("url") or ""), str(reg.get("editeur") or ""),
+                       _prem(e, ["editeur"]), _prem(e, ["niveau"]), str(reg.get("niveau") or "")])
+    return bool(_SOURCE_SANTE.search(champs))
+
+
+def qualifier(e: dict, registre: dict = None) -> dict:
+    """La connaissance est-elle qualifiée POUR SA NATURE ? Rend la catégorie, ce qui manque, le niveau
+    d'origine conservé, et la suffisance. Qualifier n'est pas valider."""
+    cat = categorie(e)
+    src = _prem(e, CHAMPS_SOURCE) or _prem(e, CHAMPS_DOC)
+    manque = []
+    sante = risque(e) == RISQUE_SANTE
+
+    if not src.strip() or NON_DOCUMENTAIRE.search(src):
+        manque.append("source identifiée")
+
+    # La sécurité passe au-dessus des grilles : un geste dommageable exige une source de santé,
+    # quelle que soit la catégorie à laquelle il appartiendrait par ailleurs.
+    if sante and not _source_de_sante(e, registre):
+        manque.append("source de santé (le contenu touche à la sécurité)")
+
+    if cat == "scientifique":
+        if not _prem(e, ["methodologie", "methode", "protocole"]).strip():
+            manque.append("méthodologie déclarée")
+    elif cat == "medicale":
+        if not _source_de_sante(e, registre):
+            manque.append("source de santé")
+    elif cat in ("professionnelle", "technique"):
+        pass                       # une source professionnelle identifiée suffit : pas d'étude exigée
+    elif cat == "anatomique":
+        if not src.strip():
+            manque.append("ouvrage ou source anatomique")
+    # esthetique, documentaire, editoriale : la provenance suffit, et la mention dit ce que c'est
+
+    return {"categorie": cat, "manque": manque, "suffisant": not manque,
+            "niveau_origine": _prem(e, ["niveau", "statut_preuve"]) or None,
+            "risque": risque(e)}
+
+
+def mention_nature(e: dict) -> str:
+    """Ce qu'on peut écrire d'une connaissance d'après sa nature. Un savoir-faire n'est jamais
+    annoncé comme prouvé, et un goût n'est jamais annoncé comme vrai."""
+    cat = categorie(e)
+    nature = _prem(e, ["nature"]).strip().lower()
+    metho = _prem(e, ["methodologie", "methode", "protocole"]).strip()
+    if cat == "scientifique":
+        if nature in ("prouvé", "prouve") and metho:
+            return MENTION_PROUVE
+        return MENTION_ETUDE if metho else MENTION_GOUT if not nature else MENTION_ETUDE
+    return {"medicale": MENTION_MEDICAL, "anatomique": MENTION_ANATOMIE,
+            "professionnelle": MENTION_METIER, "technique": MENTION_TECHNIQUE,
+            "documentaire": MENTION_DOC, "editoriale": MENTION_DOC}.get(cat, MENTION_GOUT)

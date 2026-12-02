@@ -63,9 +63,11 @@ def test_publiable_exige_les_criteres_bloquants():
 
 
 def test_une_fiche_complete_est_publiable():
+    # Révisé le 02/12 : un fondement de droit et un extrait délimité sont désormais exigés pour citer.
     e = {"texte": "Commencer par les concentrations faibles.", "source": "https://www.aad.org/public/a",
          "niveau": "dermatologie", "review_state": "APPROVED", "reviewer": "Cyrille Boureau",
-         "reviewed_at": "2026-12-02", "droits": "ODbL", "publication": "AUTORISEE"}
+         "reviewed_at": "2026-12-02", "droits": "ODbL", "publication": "AUTORISEE",
+         "fondement": "licence ODbL", "extrait": "Commencer par les concentrations faibles."}
     assert Q.publiable(e) is True
 
 
@@ -92,7 +94,8 @@ def test_abstention_nomme_le_sujet_et_ne_conseille_rien():
 
 def test_filtrer_rend_les_publiables_et_compte_les_ecartes():
     bons = [{"texte": "x", "source": "https://aad.org/a", "niveau": "dermatologie", "review_state": "APPROVED",
-             "reviewer": "Cyrille Boureau", "reviewed_at": "2026-12-02", "droits": "ODbL", "publication": "AUTORISEE"}]
+             "reviewer": "Cyrille Boureau", "reviewed_at": "2026-12-02", "droits": "ODbL",
+             "publication": "AUTORISEE", "fondement": "licence ODbL", "extrait": "x"}]
     mauvais = [{"quality_status": "DRAFT", "source_document": "Texte collé(1).txt"}] * 3
     gardes, ecartes = Q.filtrer(bons + mauvais)
     assert len(gardes) == 1 and ecartes == 3
@@ -234,7 +237,8 @@ def test_un_contenu_de_sante_exige_la_validation_complete():
     # sourcé mais non relu : refusé en progressif parce que c'est un sujet de santé
     assert Q.publiable(e, Q.PROFIL_PROGRESSIF, REG, usage=Q.RECOMMANDATION) is False
     e2 = dict(e, review_state="APPROVED", reviewer="Cyrille Boureau", reviewed_at="2026-12-02",
-              droits="AAD", publication="AUTORISEE")
+              droits="AAD", publication="AUTORISEE", fondement="exception de citation",
+              extrait="Une irritation qui dure relève d'un dermatologue.")
     assert Q.publiable(e2, Q.PROFIL_PROGRESSIF, REG, usage=Q.RECOMMANDATION) is True
 
 

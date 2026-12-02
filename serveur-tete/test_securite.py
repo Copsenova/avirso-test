@@ -35,9 +35,10 @@ def test_un_inventaire_esthetique_reste_autorise():
 
 
 # --- 2. Les droits dépendent de la nature de l'usage -----------------------
-def test_les_sept_usages_de_droits_sont_distingues():
-    assert set(Q.USAGES_DROITS) == {"referencement", "citation", "reproduction", "donnees",
-                                    "image", "animation", "inventaire_factuel"}
+def test_les_usages_de_droits_sont_distingues():
+    # Révisé le 02/12 : adaptation et traduction ajoutées, neuf usages au total (voir test_droits.py).
+    assert len(Q.USAGES_DROITS) == 9
+    assert {"adaptation", "traduction"} <= set(Q.USAGES_DROITS)
 
 
 def test_un_fait_brut_ne_demande_pas_de_droits():
@@ -70,9 +71,11 @@ def test_unknown_nest_jamais_une_autorisation_implicite():
         assert Q.droits_suffisants(e, usage) is False, usage
 
 
-def test_une_citation_courte_est_permise_avec_source_identifiee():
+def test_une_citation_exige_un_fondement_en_plus_de_l_extrait():
+    # Révisé le 02/12 : une attribution n'est pas une autorisation. L'extrait seul ne suffit plus.
     e = {"texte": "x", "source": "https://www.aad.org/a", "extrait": "x"}
-    assert Q.droits_suffisants(e, "citation") is True
+    assert Q.droits_suffisants(e, "citation") is False
+    assert Q.droits_suffisants(dict(e, fondement="exception de citation"), "citation") is True
 
 
 def test_une_exploitation_de_donnees_exige_une_licence_de_base():
@@ -82,10 +85,12 @@ def test_une_exploitation_de_donnees_exige_une_licence_de_base():
 
 
 # --- 3. Les droits par usage sont branchés sur le critère bloquant ----------
-def test_une_fiche_citee_satisfait_les_droits_sans_licence_explicite():
-    # AVIRSO cite et attribue, il ne reproduit pas : l'usage « citation » n'exige pas de licence.
+def test_une_fiche_sans_fondement_ne_satisfait_pas_les_droits_de_citation():
+    # Révisé le 02/12 : je m'étais trompé en concluant que citer suffisait. Il faut le fondement.
     e = {"texte": "x", "source": "MAYO_ACNE", "niveau": "dermatologie"}
-    assert Q.evaluer(e, REG, usage=Q.RECOMMANDATION)["droits_reutilisation"] is True
+    assert Q.evaluer(e, REG, usage=Q.RECOMMANDATION)["droits_reutilisation"] is False
+    e2 = dict(e, fondement="exception de citation", extrait="x")
+    assert Q.evaluer(e2, REG, usage=Q.RECOMMANDATION)["droits_reutilisation"] is True
 
 
 def test_la_meme_fiche_ne_satisfait_pas_les_droits_pour_une_image():
