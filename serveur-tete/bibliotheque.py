@@ -199,3 +199,48 @@ def lire(c, table: str, ident: str) -> dict | None:
     if "corrections" in ts:
         e["corrections"] = [dict(v) for v in c.execute("select champ, avant, apres, le from corrections where fiche_table = ? and fiche_id = ?", (table, ident))]
     return e
+
+
+# Écran 12 du cahier (exercices et tutoriels guidés) : seulement des étapes écrites dans la base, avec le statut de leur table.
+# Aucune durée, fréquence ou niveau n'est ajouté : une durée n'apparaît que si la base l'écrit (et la fiche dit alors si c'est un brouillon).
+def _tables_presentes(c) -> set:
+    return {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
+
+
+def exercices(c) -> list:
+    t = _tables_presentes(c)
+    out = []
+    if "facial_massage_protocols" in t:
+        for r in c.execute("select * from facial_massage_protocols order by id"):
+            try:
+                d = json.loads(r["details_json"] or "{}")
+            except ValueError:
+                d = {}
+            etapes = [{"titre": str(x[1]), "action": str(x[2]), "detail": " · ".join(str(v) for v in x[3:5] if v), "duree": str(x[5]) if len(x) > 5 and x[5] else ""}
+                      for x in d.get("Etapes", []) if isinstance(x, list) and len(x) >= 3]
+            if etapes:
+                out.append({"cle": f"facial_massage_protocols:{r['id']}", "categorie": "Massage", "titre": r["name_fr"], "description": str(d.get("Description", "")),
+                            "statut": r["quality_status"] or "", "niveau": niveau("facial_massage_protocols", "protocoles", r["quality_status"] or ""),
+                            "etapes": etapes, "precautions": [], "source": {"titre": str(d.get("Source", "")), "url": ""}})
+    if "atlas_application_protocols" in t and "atlas_protocol_steps" in t:
+        for r in c.execute("select * from atlas_application_protocols order by id"):
+            et = [{"titre": f"Étape {s['step_number']}", "action": s["action_fr"], "detail": " · ".join(v for v in (s["technique"], s["wait_after"]) if v), "duree": ""}
+                  for s in c.execute("select * from atlas_protocol_steps where protocol_id = ? order by step_number", (r["id"],))]
+            if et:
+                out.append({"cle": f"atlas_application_protocols:{r['id']}", "categorie": "Application des soins", "titre": r["title_fr"], "description": "",
+                            "statut": r["quality_status"] or "", "niveau": niveau("atlas_application_protocols", "protocoles", r["quality_status"] or ""),
+                            "etapes": et, "precautions": [r["precautions"]] if r["precautions"] else [], "source": {"titre": r["source_name"] or "", "url": r["source_url"] or ""}})
+    if "lip_care_protocols" in t:
+        L = list(c.execute("select * from lip_care_protocols order by step_number"))
+        if L:
+            try:
+                prec = json.loads(L[0]["precautions"] or "[]")
+            except ValueError:
+                prec = []
+            statuts = {x["quality_status"] or "" for x in L}
+            pire = next((s for s in statuts if NEGATIF.search(s)), sorted(statuts)[0])
+            out.append({"cle": "lip_care_protocols", "categorie": "Lèvres", "titre": "Routine lèvres", "description": "",
+                        "statut": " / ".join(sorted(statuts)), "niveau": niveau("lip_care_protocols", "protocoles", pire),
+                        "etapes": [{"titre": f"Étape {x['step_number']}", "action": x["action_fr"], "detail": " · ".join(v for v in (x["detail_fr"], x["wait_time"]) if v), "duree": ""} for x in L],
+                        "precautions": [str(p) for p in prec], "source": {"titre": L[0]["source_name"] or "", "url": L[0]["source_url"] or ""}})
+    return out

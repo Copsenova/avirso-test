@@ -367,6 +367,11 @@ def site():
         B, c = base_biblio()
         return B.chercher(c, q[:120], rayon[:40], table[:80], limite=20, decalage=max(0, min(page, 500)) * 20)
 
+    @web.get("/bibliotheque/exercices")
+    def biblio_exercices():
+        B, c = base_biblio()
+        return {"exercices": B.exercices(c)}
+
     @web.get("/bibliotheque/{table}/{ident}")
     def biblio_fiche(table: str, ident: str):
         B, c = base_biblio()

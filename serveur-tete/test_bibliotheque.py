@@ -104,3 +104,41 @@ def test_le_resultat_exact_d_abord(tmp_path):
 ])
 def test_niveau_selon_le_statut(table, rayon, statut, attendu):
     assert B.niveau(table, rayon, statut) == attendu
+
+
+@pytest.fixture
+def base_ex(tmp_path):
+    p = tmp_path / "ex.db"
+    c = sqlite3.connect(p)
+    c.executescript("""
+    create table facial_massage_protocols (id integer primary key, slug text, name_fr text, description_fr text, details_json text, source_document text, source_claims text, quality_status text);
+    create table atlas_application_protocols (id integer primary key, slug text, title_fr text, category text, protocol_type text, precautions text, source_name text, source_url text, quality_status text);
+    create table atlas_protocol_steps (id integer primary key, protocol_id integer, step_number integer, action_fr text, wait_after text, technique text, source_url text);
+    create table lip_care_protocols (protocol_id integer, routine_time text, step_number integer, action_fr text, detail_fr text, wait_time text, precautions text, source_name text, source_url text, quality_status text);
+    insert into facial_massage_protocols values (1, 'drainage', 'Drainage lymphatique du visage', '', '{"Description": "Déplacer doucement le fluide.", "Etapes": [["1", "Cou", "Masser les ganglions", "Vers le bas", "Légère", "30 secondes", ""], ["2", "Joues", "Balayer du nez vers les oreilles", "Vers les oreilles", "Légère", "30 secondes", ""]], "Source": "Cleveland Clinic"}', 'x', 'CITATION', 'DRAFT');
+    insert into atlas_application_protocols values (7, 'serum', 'Sérum hydratant', 'serum', 'application', 'Arrêter si picotement', 'La Roche-Posay', 'https://lrp/x', 'SOURCE_CHECKED');
+    insert into atlas_protocol_steps values (1, 7, 2, 'Tapoter le sérum', null, 'Tapoter, ne pas frotter', null), (2, 7, 1, 'Nettoyer le visage', null, null, null);
+    insert into lip_care_protocols values (1, 'morning', 1, 'Appliquer un baume', 'Sans parfum', null, '["Ne pas mordre les lèvres."]', 'AAD', 'https://aad.org/l', 'DIRECTLY_SUPPORTED'),
+                                          (2, 'before_going_out', 2, 'Baume SPF 30', 'Oxyde de zinc', null, '["Ne pas mordre les lèvres."]', 'AAD', 'https://aad.org/l', 'DIRECTLY_SUPPORTED');
+    """)
+    c.commit(); c.close()
+    return B.ouvrir(str(p))
+
+
+def test_exercices_depuis_les_etapes_de_la_base(base_ex):
+    ex = {e["titre"]: e for e in B.exercices(base_ex)}
+    d = ex["Drainage lymphatique du visage"]
+    assert d["categorie"] == "Massage" and d["niveau"] == "brouillon" and [s["titre"] for s in d["etapes"]] == ["Cou", "Joues"]
+    assert d["etapes"][0]["duree"] == "30 secondes" and d["etapes"][0]["action"] == "Masser les ganglions" and "Vers le bas" in d["etapes"][0]["detail"]
+    s = ex["Sérum hydratant"]
+    assert s["categorie"] == "Application des soins" and s["niveau"] == "sourcée" and [x["action"] for x in s["etapes"]] == ["Nettoyer le visage", "Tapoter le sérum"]
+    assert s["precautions"] == ["Arrêter si picotement"] and s["source"]["url"] == "https://lrp/x"
+    l = ex["Routine lèvres"]
+    assert l["categorie"] == "Lèvres" and l["niveau"] == "sourcée" and len(l["etapes"]) == 2 and l["precautions"] == ["Ne pas mordre les lèvres."]
+    assert all("CITATION" not in str(e) for e in ex.values())
+
+
+def test_aucune_duree_inventee(base_ex):
+    for e in B.exercices(base_ex):
+        for s in e["etapes"]:
+            assert s.get("duree", "") in ("", "30 secondes")
