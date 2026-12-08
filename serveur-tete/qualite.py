@@ -578,6 +578,82 @@ def type_affirmation(e: dict, registre: dict = None) -> str:
     return "description"
 
 
+# ============================================================================
+# Lot 1H §3 — nature de l'affirmation contre nature de la source.
+#
+# LE CAS QUI A RÉVÉLÉ LA RÈGLE. La fiche #698 (Gasparin 2025, revue Cosmetics) décrit la POROSITÉ
+# d'une fibre. Elle nomme la décoloration parmi les causes de dommage. Le mot « décoloration » la
+# faisait basculer en risque santé, qui exige une source d'autorité sanitaire. Résultat : une étude
+# scientifique sur la fibre capillaire était refusée parce qu'elle n'était pas publiée par une
+# autorité de santé. C'était une faute de catégorie.
+#
+# CE QUI CHANGE, ET CE QUI NE CHANGE PAS. Rien n'est retiré aux contenus qui relèvent vraiment de la
+# santé : un geste, une consigne, un effet sur le corps, une mise en garde exigent toujours une
+# source de santé. La règle ne s'assouplit QUE pour une affirmation DESCRIPTIVE — elle décrit une
+# structure ou une propriété physique, elle n'adresse rien à personne et n'annonce aucun effet sur
+# le corps — et seulement si sa source est une publication scientifique AVEC une méthodologie
+# déclarée. On remplace une exigence par une autre, aussi lourde : ce n'est pas un allègement.
+# ============================================================================
+
+# Ce qui fait qu'un texte ADRESSE quelque chose à quelqu'un, ou annonce un effet sur le corps.
+# Présent : l'affirmation n'est pas descriptive, et la règle de santé s'applique entière.
+_CONSIGNE = re.compile(
+    r"\b(?:[eé]vite\w*|n[eo]\s+pas\b|ne\s+jamais\b|il\s+faut\b|applique\w*|utilise\w*|pose\w*|"
+    r"espace\w*|attends?\b|attendre\b|consulte\w*|arr[êe]te\w*|commence\w*|limite\w*|"
+    r"privil[eé]gie\w*|pr[eé]f[eè]re\w*|choisis\w*|rince\w*|lave\w*|prot[eè]ge\w*|demande\w*|"
+    r"conseill\w*|recommand\w*|tu\s+(?:peux|dois|devrais))\b", re.I)
+
+# Un effet sur la personne, pas sur la fibre : c'est de la santé, quelle que soit la source.
+_EFFET_CORPS = re.compile(
+    r"\b(?:cuir\s+chevelu|peau|[eé]piderme|follicule|chute\s+de\s+cheveux|perte\s+de\s+cheveux|"
+    r"br[ûu]lure\w*|cloque\w*|cicatric\w*|irrit\w*|allerg\w*|inflamm\w*|douleur|toxicit[eé]|"
+    r"absorption\s+cutan[eé]e|sant[eé])\b", re.I)
+
+# Une source scientifique au sens de cette règle : une revue, une étude publiée, un journal.
+_SOURCE_SCIENTIFIQUE = re.compile(
+    r"\b(?:revue\s+scientifique|journal|peer[- ]review|mdpi|elsevier|springer|wiley|frontiers|"
+    r"plos|nature|science|cosmetics|pubmed|doi|ncbi|cutis|jaad|british\s+journal|"
+    r"international\s+journal|annals?\b|archives?\b)", re.I)
+
+
+def affirmation_descriptive(e: dict) -> bool:
+    """L'affirmation DÉCRIT-elle une structure ou une propriété, sans rien adresser à personne et
+    sans annoncer d'effet sur le corps ? C'est la seule porte ouverte par la règle du lot 1H §3."""
+    t = _prem(e, CHAMPS_TEXTE)
+    if not t.strip():
+        return False
+    if _CONSIGNE.search(t) or _EFFET_CORPS.search(t):
+        return False
+    return True
+
+
+def source_scientifique(e: dict, registre: dict = None) -> bool:
+    """La source est-elle une publication scientifique, d'après le registre — jamais d'après le
+    texte de la fiche, qui pourrait l'affirmer de lui-même."""
+    cle = _prem(e, CHAMPS_SOURCE)
+    s = (registre or {}).get(cle) or {}
+    if not isinstance(s, dict):
+        return False
+    champs = " ".join(str(s.get(k) or "") for k in ("editeur", "titre", "url", "niveau", "type"))
+    if not _SOURCE_SCIENTIFIQUE.search(champs):
+        return False
+    return str(s.get("niveau") or "").strip().lower() in ("étude", "etude", "revue", "méta-analyse",
+                                                          "meta-analyse", "essai")
+
+
+def fondement_scientifique_suffit(e: dict, registre: dict = None) -> bool:
+    """Peut-on remplacer l'exigence « source de santé » par « publication scientifique avec
+    méthodologie déclarée » ? Seulement pour une affirmation descriptive, d'une source réellement
+    scientifique, dont la méthodologie est écrite. Les trois conditions, pas deux."""
+    if categorie(e) not in ("anatomique", "scientifique"):
+        return False
+    if not affirmation_descriptive(e):
+        return False
+    if not source_scientifique(e, registre):
+        return False
+    return bool(_prem(e, ["methodologie", "methode", "protocole"]).strip())
+
+
 def qualifier(e: dict, registre: dict = None) -> dict:
     """La connaissance est-elle qualifiée POUR SA NATURE ? Rend la catégorie, ce qui manque, le niveau
     d'origine conservé, et la suffisance. Qualifier n'est pas valider."""
@@ -591,8 +667,13 @@ def qualifier(e: dict, registre: dict = None) -> dict:
 
     # La sécurité passe au-dessus des grilles : un geste dommageable exige une source de santé,
     # quelle que soit la catégorie à laquelle il appartiendrait par ailleurs.
+    # UNE SEULE EXCEPTION (lot 1H §3), et elle échange une exigence contre une autre : une
+    # affirmation DESCRIPTIVE, d'une publication scientifique, avec méthodologie déclarée.
     if sante and not _source_de_sante(e, registre):
-        manque.append("source de santé (le contenu touche à la sécurité)")
+        if fondement_scientifique_suffit(e, registre):
+            pass
+        else:
+            manque.append("source de santé (le contenu touche à la sécurité)")
 
     ta = type_affirmation(e, registre)
     if ta in ("avertissement_reglementaire", "information_autorite_sanitaire"):
