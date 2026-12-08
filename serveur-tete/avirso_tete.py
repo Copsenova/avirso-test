@@ -99,6 +99,15 @@ LORA_RAPIDE, FICHIER_RAPIDE = "lightx2v/Qwen-Image-Edit-2511-Lightning", "Qwen-I
 poids = modal.Volume.from_name("avirso-poids", create_if_missing=True)
 # Bibliothèque AVIRSO (beaute.db, privée) : déposée depuis le Mac par « modal volume put avirso-bibliotheque beaute.db /beaute.db --force », jamais dans le dépôt public.
 biblio = modal.Volume.from_name("avirso-bibliotheque", create_if_missing=True)
+# Lot 1G §1 — DÉFAUT TROUVÉ À L'AUDIT : la base des sessions vivait dans le conteneur. Elle était
+# donc perdue à chaque redémarrage, et invisible des autres conteneurs : avec max_containers=4,
+# une session ouverte sur l'un devenait « session inconnue » sur l'autre, au hasard des requêtes.
+# Le volume la rend persistante. Il n'est créé qu'au déploiement, qui reste NO-GO.
+# LIMITE CONNUE, et non résolue ici : un volume Modal n'est pas un stockage à écritures
+# concurrentes. Tant que plusieurs conteneurs écrivent, SQLite n'y est pas sûr. Deux issues, à
+# trancher avant tout déploiement : ramener le point de service à un seul conteneur, ou passer les
+# sessions dans un vrai stockage partagé. Je ne tranche pas seul.
+sessions_vol = modal.Volume.from_name("avirso-sessions", create_if_missing=True)
 image_coupe = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git")
@@ -323,7 +332,8 @@ def attente_reponses(jeton: str, limite: float = 35.0):      # 1/12 soir : dix c
     return attendre
 
 
-@app.function(timeout=600, max_containers=4, secrets=SECRETS, volumes={"/biblio": biblio})      # 199 s mesurés à chaud le 27/11 : marge
+@app.function(timeout=600, max_containers=4, secrets=SECRETS,
+              volumes={"/biblio": biblio, "/sessions": sessions_vol})      # 199 s mesurés à chaud le 27/11 : marge
 def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seul: bool = False, vues: list | None = None, jeton: str = "") -> dict:
     """Analyste, chercheur et conseiller : description de l'apparence, choix des fiches sourcées, analyse à afficher. Rien n'est gardé."""
     import json, sys, time
@@ -410,18 +420,21 @@ def site():
               check (length(jeton_empreinte) = 64))""")
             c.execute("create index if not exists idx_sessions_sujet on avirso_sessions (sujet)")
             c.commit()
-            return c
+            import identite
+            return identite.preparer(c)
         except Exception:
             return None
 
     @web.post("/session")
-    def session():
+    def session(request: Request):
         """Ouvre une session ANONYME : aucune inscription, aucune donnée personnelle.
         L'identité (« sujet ») est attribuée ici, par le serveur, et n'est jamais choisie par le
         client. Le jeton n'est rendu qu'une fois ; en base, seule son empreinte est gardée."""
         import sys
         sys.path.insert(0, "/root")
         import identite
+        if _trop_de_sessions(request):
+            return {"ouverte": False, "motif": "trop d'ouvertures de session"}
         r = identite.emettre(_sessions())
         if "erreur" in r:
             return {"ouverte": False, "motif": r["erreur"]}
@@ -435,6 +448,54 @@ def site():
         import identite
         n = identite.revoquer(_sessions(), jeton=identite.jeton_de_l_entete(request.headers))
         return {"revoquees": n}
+
+    # Limitation simple des ouvertures de session, par adresse : une mémoire de conteneur, donc
+    # imparfaite (elle ne traverse ni les redémarrages ni les conteneurs). Elle freine un abus
+    # ordinaire ; elle n'arrête pas un abus distribué, et on ne prétend pas le contraire.
+    _OUVERTURES = {}
+
+    def _trop_de_sessions(request) -> bool:
+        import time
+        # lue à chaque appel : la limite peut être ajustée sans reconstruire l'image
+        limite = int(os.environ.get("AVIRSO_LIMITE_SESSIONS", "20"))        # par heure et par adresse
+        ip = (request.client.host if request.client else "?") or "?"
+        maintenant = time.time()
+        recentes = [t for t in _OUVERTURES.get(ip, []) if maintenant - t < 3600]
+        if len(recentes) >= limite:
+            _OUVERTURES[ip] = recentes
+            return True
+        recentes.append(maintenant)
+        _OUVERTURES[ip] = recentes
+        if len(_OUVERTURES) > 5000:                      # borne la mémoire
+            for k in list(_OUVERTURES)[:1000]:
+                _OUVERTURES.pop(k, None)
+        return False
+
+    @web.get("/mes-donnees")
+    def mes_donnees(request: Request):
+        """Export des données personnelles détenues par le serveur, pour la session en cours."""
+        import sys
+        sys.path.insert(0, "/root")
+        import identite
+        base = _sessions()
+        id_ = identite.verifier(base, identite.jeton_de_l_entete(request.headers))
+        if "erreur" in id_:
+            return {"erreur": id_["erreur"]}
+        return identite.exporter(base, id_["sujet"])
+
+    @web.post("/supprimer")
+    def supprimer(request: Request):
+        """Effacement : toutes les sessions de ce sujet sont supprimées, pas anonymisées.
+        Le dossier de visagisme vit sur l'appareil : il s'efface depuis l'application."""
+        import sys
+        sys.path.insert(0, "/root")
+        import identite
+        base = _sessions()
+        id_ = identite.verifier(base, identite.jeton_de_l_entete(request.headers))
+        if "erreur" in id_:
+            return {"erreur": id_["erreur"]}
+        r = identite.oublier(base, id_["sujet"])
+        return dict(r, note="Le dossier de visagisme est sur ton appareil : efface-le depuis l'application.")
 
     @web.get("/recommandations")
     def recommandations(request: Request, utilisateur: str = "", dossier: str = "", version: int = 0,

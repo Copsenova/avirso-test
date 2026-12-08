@@ -62,6 +62,7 @@ def service():  # noqa: C901
     os.environ["AVIRSO_CLE_SESSION"] = __import__("secrets").token_hex(24)
     fd2, chemin_s = tempfile.mkstemp(suffix="-sessions-1G.db"); os.close(fd2); os.unlink(chemin_s)
     os.environ["AVIRSO_SESSIONS"] = chemin_s
+    os.environ["AVIRSO_LIMITE_SESSIONS"] = "500"      # les autres tests ouvrent beaucoup de sessions
     os.environ.setdefault("AVEC_ANALYSE", "1")
     import avirso_tete as A
     from fastapi.testclient import TestClient
@@ -70,6 +71,7 @@ def service():  # noqa: C901
     os.environ.pop("AVIRSO_BIBLIO", None)
     os.environ.pop("AVIRSO_CLE_SESSION", None)
     os.environ.pop("AVIRSO_SESSIONS", None)
+    os.environ.pop("AVIRSO_LIMITE_SESSIONS", None)
     if os.path.exists(chemin_s):
         os.unlink(chemin_s)
     os.unlink(chemin)
@@ -198,7 +200,7 @@ def test_une_session_expiree_ne_sert_plus_rien(service):
     import identite, datetime as dt, sqlite3 as s3
     suj = "SUJ-" + "c" * 24
     passe = int(dt.datetime.now(dt.timezone.utc).timestamp()) - 60
-    corps = "%s.%d" % (suj, passe)
+    corps = "%s.%d.%s" % (suj, passe, "0" * 16)
     jeton = "%s.%s" % (corps, identite._signer(corps, os.environ["AVIRSO_CLE_SESSION"].encode()))
     c = s3.connect(os.environ["AVIRSO_SESSIONS"])
     c.execute("insert into avirso_sessions values (?,?,?,?,null,'anonyme')",
@@ -321,3 +323,116 @@ def test_absence_totale_donne_une_abstention_explicite(service):
     j, suj = session_servie(service)
     r = reco(service, j, utilisateur=suj, dossier="DOSSIER-FICTIF-VIDE")
     assert r["abstention"] is True and r["message"] and not r["recommandations"]
+
+
+# ============================================================================
+# Lot 1G §1 — ce que l'audit de l'identité a trouvé, et qui ne doit pas revenir
+# ============================================================================
+
+def test_deux_sessions_du_meme_sujet_ont_des_jetons_differents(service):
+    """DÉFAUT TROUVÉ À L'AUDIT : sans nonce, deux sessions ouvertes dans la même seconde pour le
+    même sujet produisaient le MÊME jeton, et révoquer l'une révoquait l'autre."""
+    import identite
+    base = sqlite3.connect(os.environ["AVIRSO_SESSIONS"])
+    a = identite.emettre(base)
+    b = identite.emettre(base, sujet=a["sujet"])
+    base.close()
+    assert "jeton" in b, b
+    assert a["jeton"] != b["jeton"]
+    base = sqlite3.connect(os.environ["AVIRSO_SESSIONS"])
+    assert identite.revoquer(base, jeton=a["jeton"]) == 1
+    assert identite.verifier(base, a["jeton"])["erreur"] == "session révoquée"
+    assert identite.verifier(base, b["jeton"])["sujet"] == a["sujet"]   # l'autre survit
+    base.close()
+
+
+def test_les_ecritures_concurrentes_ne_se_perdent_pas(service):
+    """DÉFAUT TROUVÉ À L'AUDIT : sans WAL ni attente, des écritures simultanées échouaient."""
+    import identite, threading
+    res = []
+
+    def f():
+        c = sqlite3.connect(os.environ["AVIRSO_SESSIONS"])
+        identite.preparer(c)
+        for _ in range(15):
+            res.append("jeton" in identite.emettre(c))
+        c.close()
+
+    ts = [threading.Thread(target=f) for _ in range(4)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert all(res) and len(res) == 60, (sum(res), len(res))
+
+
+def test_une_rotation_de_cle_invalide_tous_les_jetons(service):
+    """Comportement voulu, et conséquence à connaître : il n'y a pas de fenêtre de rotation.
+    Changer la clé déconnecte tout le monde d'un coup."""
+    j, suj = session_servie(service)
+    assert reco(service, j, utilisateur=suj)["abstention"] is False
+    garde = os.environ["AVIRSO_CLE_SESSION"]
+    os.environ["AVIRSO_CLE_SESSION"] = __import__("secrets").token_hex(24)
+    try:
+        assert reco(service, j, utilisateur=suj)["motif"] == "session invalide"
+    finally:
+        os.environ["AVIRSO_CLE_SESSION"] = garde
+    assert reco(service, j, utilisateur=suj)["abstention"] is False
+
+
+def test_une_cle_trop_courte_vaut_pas_de_cle(service):
+    import identite
+    garde = os.environ["AVIRSO_CLE_SESSION"]
+    os.environ["AVIRSO_CLE_SESSION"] = "trop-courte"
+    try:
+        assert "erreur" in identite.emettre(None)
+        assert reco(service, "peu importe")["motif"] == "clé de session absente"
+    finally:
+        os.environ["AVIRSO_CLE_SESSION"] = garde
+
+
+def test_l_export_des_donnees_personnelles(service):
+    j, suj = session_servie(service)
+    r = service.get("/mes-donnees", headers={"Authorization": "Bearer %s" % j}).json()
+    assert r["sujet"] == suj and len(r["sessions"]) >= 1
+    # aucune empreinte de jeton dans l'export
+    assert "empreinte" not in str(r) and j not in str(r)
+
+
+def test_la_suppression_efface_vraiment(service):
+    j, suj = session_servie(service)
+    r = service.post("/supprimer", headers={"Authorization": "Bearer %s" % j}).json()
+    assert r["supprimees"] >= 1
+    c = sqlite3.connect(os.environ["AVIRSO_SESSIONS"])
+    reste = c.execute("select count(*) from avirso_sessions where sujet=?", (suj,)).fetchone()[0]
+    c.close()
+    assert reste == 0                      # supprimé, pas anonymisé
+    assert reco(service, j, utilisateur=suj)["motif"] == "session inconnue"
+
+
+def test_l_export_et_la_suppression_exigent_une_session(service):
+    assert "erreur" in service.get("/mes-donnees").json()
+    assert "erreur" in service.post("/supprimer").json()
+    assert "erreur" in service.post("/supprimer", headers={"Authorization": "Bearer faux"}).json()
+
+
+def test_les_ouvertures_de_session_sont_limitees(service):
+    """Limitation par adresse. Imparfaite et assumée : elle ne traverse ni les redémarrages ni les
+    conteneurs, et n'arrête pas un abus distribué."""
+    garde = os.environ["AVIRSO_LIMITE_SESSIONS"]
+    os.environ["AVIRSO_LIMITE_SESSIONS"] = "3"
+    try:
+        vues = [service.post("/session").json() for _ in range(6)]
+        refusees = [v for v in vues if not v["ouverte"]]
+        assert refusees, "aucune ouverture refusée"
+        assert refusees[0]["motif"] == "trop d'ouvertures de session"
+    finally:
+        os.environ["AVIRSO_LIMITE_SESSIONS"] = garde
+    assert service.post("/session").json()["ouverte"] is True
+
+
+def test_aucun_jeton_dans_les_reponses_de_service(service):
+    """Un jeton ne doit apparaître que dans la réponse de /session, nulle part ailleurs."""
+    j, suj = session_servie(service)
+    for chemin, params in (("/recommandations", {"utilisateur": suj, "dossier": D, "version": 1,
+                                                 "module": "miroir"}),
+                           ("/mes-donnees", {}), ("/parcours", {})):
+        t = service.get(chemin, params=params, headers={"Authorization": "Bearer %s" % j}).text
+        assert j not in t, chemin
