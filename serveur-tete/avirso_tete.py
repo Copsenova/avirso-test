@@ -61,6 +61,7 @@ image = (
     .add_local_file("serveur-tete/bibliotheque.py", "/root/bibliotheque.py")      # 2/12 : lecture seule de toute la bibliothèque (beaute.db)
     .add_local_file("serveur-tete/qualite.py", "/root/qualite.py")      # lot 1A/1B : contrôle central de publication, exigé par bibliotheque.py et le point de service
     .add_local_file("serveur-tete/acces.py", "/root/acces.py")      # lot 1E : contrat UNIQUE d'accès au registre commun, pour les sept modules
+    .add_local_file("serveur-tete/identite.py", "/root/identite.py")  # lot 1G : identité serveur — session signée, expirable, révocable
     .add_local_file("serveur-tete/conseiller.py", "/root/conseiller.py")      # 2/12 : l'IA puise dans toute la bibliothèque pour la meilleure option
     .add_local_file("serveur-tete/savoir.json", "/root/savoir.json")
     .add_local_file("serveur-tete/atlas.json", "/root/atlas.json")      # pistes ATLAS de la bibliothèque (exporter_atlas.py, 28/11)
@@ -365,7 +366,7 @@ def analyser_photos(photos: list[bytes], reponses: dict | None = None, guide_seu
 @modal.asgi_app()
 def site():
     import os
-    from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+    from fastapi import FastAPI, Request, File, Form, HTTPException, UploadFile
     from fastapi.middleware.cors import CORSMiddleware
 
     web = FastAPI(title="AVIRSO tête", docs_url=None, redoc_url=None)
@@ -379,20 +380,82 @@ def site():
     # visent les VRAIS points de service, avec une base dédiée et isolée, jamais la copie durable.
     CHEMIN_BIBLIO = os.environ.get("AVIRSO_BIBLIO", "/biblio/beaute.db")
 
+    def _base():
+        """La bibliothèque documentaire : LECTURE SEULE et immuable. Le point de service n'y écrit
+        jamais, et ne peut pas y écrire."""
+        import sys, os
+        sys.path.insert(0, "/root")
+        import bibliotheque
+        return bibliotheque.ouvrir(CHEMIN_BIBLIO) if os.path.exists(CHEMIN_BIBLIO) else None
+
+    # Les sessions sont des données PERSONNELLES : elles vivent dans leur propre base, séparée de
+    # la bibliothèque documentaire, qui n'en contient aucune. Supprimer les données d'une personne
+    # ne touche donc jamais le patrimoine documentaire.
+    CHEMIN_SESSIONS = os.environ.get("AVIRSO_SESSIONS", "/sessions/avirso_sessions.db")
+
+    def _sessions():
+        """Ouvre (et crée au besoin) la base des sessions, en écriture. Rend None si impossible :
+        échec en mode fermé, jamais de session en mémoire qui survivrait au redémarrage sans trace."""
+        import sqlite3, sys, pathlib
+        sys.path.insert(0, "/root")
+        try:
+            pathlib.Path(CHEMIN_SESSIONS).parent.mkdir(parents=True, exist_ok=True)
+            c = sqlite3.connect(CHEMIN_SESSIONS, check_same_thread=False)
+            c.execute("""create table if not exists avirso_sessions (
+              jeton_empreinte text primary key, sujet text not null, emise_le text not null,
+              expire_le text not null, revoquee_le text, origine text not null default 'anonyme',
+              check (sujet glob 'SUJ-*'),
+              check (not (sujet glob 'REC-*') and not (sujet glob 'AFF-*')),
+              check (origine in ('anonyme','compte')), check (expire_le > emise_le),
+              check (length(jeton_empreinte) = 64))""")
+            c.execute("create index if not exists idx_sessions_sujet on avirso_sessions (sujet)")
+            c.commit()
+            return c
+        except Exception:
+            return None
+
+    @web.post("/session")
+    def session():
+        """Ouvre une session ANONYME : aucune inscription, aucune donnée personnelle.
+        L'identité (« sujet ») est attribuée ici, par le serveur, et n'est jamais choisie par le
+        client. Le jeton n'est rendu qu'une fois ; en base, seule son empreinte est gardée."""
+        import sys
+        sys.path.insert(0, "/root")
+        import identite
+        r = identite.emettre(_sessions())
+        if "erreur" in r:
+            return {"ouverte": False, "motif": r["erreur"]}
+        return {"ouverte": True, "jeton": r["jeton"], "sujet": r["sujet"], "expire_le": r["expire_le"]}
+
+    @web.post("/session/fin")
+    def session_fin(request: Request):
+        """Révoque la session en cours. Effet immédiat sur TOUS les modules."""
+        import sys
+        sys.path.insert(0, "/root")
+        import identite
+        n = identite.revoquer(_sessions(), jeton=identite.jeton_de_l_entete(request.headers))
+        return {"revoquees": n}
+
     @web.get("/recommandations")
-    def recommandations(utilisateur: str = "", dossier: str = "", version: int = 0,
+    def recommandations(request: Request, utilisateur: str = "", dossier: str = "", version: int = 0,
                         module: str = "", zone: str = ""):
         """Lot 1E §3 — la SEULE porte par laquelle un module obtient des recommandations.
 
         Échec en mode fermé : registre absent, dossier inconnu, version inconnue, portée absente →
         abstention explicite. Aucun contenu de repli, aucun retour silencieux vers savoir.json."""
-        import sys, os
+        import sys
         sys.path.insert(0, "/root")
-        import acces, bibliotheque
-        base = None
-        if os.path.exists(CHEMIN_BIBLIO):
-            base = bibliotheque.ouvrir(CHEMIN_BIBLIO)
-        r = acces.servables(base, utilisateur, dossier, version, module, zone or None)
+        import acces, identite
+        base = _base()
+        # L'identité vient du jeton signé, jamais du paramètre `utilisateur`. Sans jeton valide,
+        # rien n'est servi : échec en mode fermé.
+        id_ = identite.verifier(_sessions(), identite.jeton_de_l_entete(request.headers))
+        if "erreur" in id_:
+            return {"module": module, "zone": zone, "abstention": True, "motif": id_["erreur"],
+                    "message": "Je ne peux rien te conseiller ici pour l'instant : %s." % id_["erreur"],
+                    "recommandations": []}
+        r = acces.servables(base, utilisateur or id_["sujet"], dossier, version, module,
+                            zone or None, sujet_verifie=id_["sujet"])
         # le registre n'est jamais renvoyé en entier : seulement la portée demandée
         return {"module": module, "zone": zone, "temps": acces.MODULE_TEMPS.get(module),
                 "abstention": r["abstention"], "motif": r["motif"], "message": r["message"],

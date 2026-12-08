@@ -48,6 +48,8 @@ MODULE_TEMPS = {"miroir": 5, "iris": 3, "routine": 7, "studio": 5,
 
 # --- Abstention ---------------------------------------------------------------------------------
 ABSTENTION_REGISTRE = "registre indisponible"
+ABSTENTION_IDENTITE = "identité non vérifiée"
+ABSTENTION_PROPRIETE = "ce dossier n'est pas le tien"
 ABSTENTION_VIDE = "aucune recommandation admissible"
 ABSTENTION_PORTEE = "aucune recommandation dans la portée de ce dossier"
 
@@ -71,14 +73,28 @@ REQUISES = ("avirso_recommandations", "avirso_recommandation_statuts",
 
 
 def servables(conn, utilisateur_id: str, dossier_id: str, dossier_version: int,
-              module: str, zone: str = None) -> dict:
+              module: str, zone: str = None, sujet_verifie: str = None) -> dict:
     """La SEULE façon dont un module obtient des recommandations.
 
     Rend {"servables": [...], "abstention": bool, "motif": str}. Échoue en mode fermé.
-    Un module ne peut lire que la portée de CET utilisateur, de CE dossier, à CETTE version.
+
+    PROPRIÉTÉ DU DOSSIER (lot 1G). `sujet_verifie` est l'identité rendue par identite.verifier(),
+    c'est-à-dire un jeton signé par le serveur — jamais un paramètre reçu du client. Si elle est
+    fournie, elle doit être EXACTEMENT le propriétaire du dossier demandé : un `utilisateur_id`
+    d'URL ne décide plus de rien. C'est la ligne qui transforme ce contrat en protection.
+
+    `sujet_verifie=None` reste permis pour un appel interne hors requête (outils, mesures) ; le
+    point de service, lui, le fournit toujours, et un test l'exige.
     """
     if module not in MODULES:
         return _abstention("module inconnu", module)
+    if sujet_verifie is not None:
+        if not sujet_verifie:
+            return _abstention(ABSTENTION_IDENTITE)
+        if sujet_verifie != utilisateur_id:
+            # On ne dit pas si le dossier existe : répondre « inconnu » ou « pas à toi » de deux
+            # façons différentes apprendrait à un tiers quels dossiers existent.
+            return _abstention(ABSTENTION_PROPRIETE)
     if not utilisateur_id or not dossier_id:
         return _abstention("dossier non identifié")
     try:

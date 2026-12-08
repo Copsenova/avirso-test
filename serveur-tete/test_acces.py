@@ -210,6 +210,28 @@ for f in (639, 641, 642, 643, 644, 645):
 t("doc/640_exclue_partout", not any(qualite.usage_autorise(640, u)[0] for u in
   (qualite.RECOMMANDATION, qualite.USAGE_PEDAGOGIQUE, qualite.USAGE_VEILLE)))
 
+# ============================================================================
+# Lot 1G — propriété du dossier. La ligne qui transforme le contrat en protection.
+# ============================================================================
+print("\nPropriété du dossier (lot 1G)\n")
+
+SUJ, SUJ2 = "SUJ-" + "a" * 24, "SUJ-" + "b" * 24
+c = base(); reco(c, "REC-propriete", module="miroir", utilisateur=SUJ)
+t("propriete/le_proprietaire_est_servi",
+  acces.servables(c, SUJ, D, 1, "miroir", sujet_verifie=SUJ)["abstention"] is False)
+r = acces.servables(c, SUJ, D, 1, "miroir", sujet_verifie=SUJ2)
+t("propriete/un_autre_sujet_est_refuse", r["abstention"] and r["motif"] == acces.ABSTENTION_PROPRIETE)
+r = acces.servables(c, SUJ, D, 1, "miroir", sujet_verifie="")
+t("propriete/identite_vide_refusee", r["abstention"] and r["motif"] == acces.ABSTENTION_IDENTITE)
+t("propriete/meme_motif_que_le_dossier_inexistant",
+  acces.servables(c, SUJ, "DOSSIER-FICTIF-INCONNU", 1, "miroir", sujet_verifie=SUJ2)["motif"]
+  == acces.ABSTENTION_PROPRIETE,
+  "un dossier inexistant et un dossier d'autrui doivent répondre pareil, sinon on apprend "
+  "quels dossiers existent")
+t("propriete/appel_interne_sans_identite_reste_possible",
+  acces.servables(c, SUJ, D, 1, "miroir")["abstention"] is False,
+  "les outils et les mesures appellent sans requête ; le point de service, lui, fournit toujours l'identité")
+
 print("\n%d OK sur %d" % (ok, ok + fail))
 
 
